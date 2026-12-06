@@ -1,25 +1,109 @@
 # TODO
 
-## Next release — v0.3.0 (proposed, not yet decided)
+## Roadmap (decided 2026-12-06)
 
-Suggestion: ship what is already on `main` as a maintenance release, and leave the v1.5
-features for later releases. **v0.3.0** rather than v0.2.1, because the module path change
-affects `go install` users and a minor-version bump is the usual pre-1.0 signal.
+Planned after reviewing the siblings: tidy-exif shipped its Windows right-click
+app (v0.2.0/v0.3.0, real-Windows tested), and its Windows code became the shared
+`winkit` library (`../winkit`, on GitHub, untagged, no app on it yet). Order:
+**v0.3.0** maintenance + the opaque-tail privacy fix → **v0.4.0** Windows
+right-click app on winkit → WASM page → v2 formats. Mimic rename, `--time-set`
+and the shared "EXIF…" cascade are parked. Nothing below is started.
+
+## Next release — v0.3.0: maintenance + opaque-tail fix
+
+**v0.3.0** rather than v0.2.1: the module path change affects `go install`
+users, and the tail fix changes what `clean` writes.
 
 Already on `main` since v0.2.0:
-- Module path moved to `github.com/elkarrde/lapis` (`9a9d067`) — the reason for the release
+- Module path moved to `github.com/elkarrde/lapis` (`9a9d067`)
 - Linux `ctime` note when `--time` is used (`54c25e4`)
 
+Work:
+- [ ] **Opaque tail (the priority — a privacy gap, not a feature).** exifscalpel's
+      `jpeg.Parse` stops at the first SOS; `Strip` writes everything after it verbatim
+      at every level, `clean` included. That covers data after EOI (Google Motion Photo
+      MP4 — which can carry its own GPS/udta metadata —, Samsung trailers, …) and any
+      APPn/COM segment between the scans of a progressive JPEG. This contradicts the
+      documented `clean` contract ("everything else is excised").
+  - [ ] Collect real samples first: a Pixel Motion Photo, a Samsung phone shot, a
+        progressive JPEG with segments between scans. Record what each carries
+        (exiftool `-a -G1 -ee`) in `docs/` before changing code.
+  - [ ] Drop everything after EOI, at least at `clean` (decide per level from the
+        samples; `no-camera` very likely too — an MP4 is not "shooting data").
+        Find EOI by walking markers after SOS (in entropy-coded data `0xFF` is
+        stuffed as `FF00`, RSTn are `FFD0`–`FFD7`), not by searching the last `FFD9`.
+  - [ ] Between-scan segments of progressive files: apply the same level policy as
+        the header segments. May belong in exifscalpel (a parse that walks all scans)
+        — decide there, release exifscalpel first if so.
+  - [ ] Tests with synthetic fixtures (`jpegBuilder` + trailer, + between-scan COM/APP1);
+        then verify the built binary against the real samples.
+  - [ ] Document the behaviour in README / CLAUDE.md level table; changelog entry.
+- [ ] Re-vendor exifscalpel **v0.4.0** (from v0.2.0): `jpeg.Write` no longer wraps
+      a >65533-byte segment into a corrupt file. lapis mostly shrinks segments, so low
+      risk today, but it's a correctness fix. Bump `go.mod`, `go mod vendor`, commit.
+- [ ] Release builds: add macOS (`darwin/amd64`, `darwin/arm64`) and `linux/arm64`
+      beside Linux amd64 and Windows (all plain cross-compiles). macOS binaries are
+      unsigned: say in the README how to get past Gatekeeper (`xattr -d com.apple.quarantine`).
+      Consider a Makefile `dist` target like tidy-exif's (tar.gz per platform with
+      `LICENSE` + `README.md`).
+
 Release steps:
-- [ ] Decide: ship now as v0.3.0, or pull in some v1.5 items first (mimic rename, `--time-set`, macOS binary, Windows `.exe` icon)
 - [x] `CHANGELOG.md`: `[Unreleased]` covers the module path move and the ctime note
+- [ ] Changelog: add the tail fix, exifscalpel bump, new platforms
 - [ ] Bump `version` in `cmd/lapis/main.go`; turn `[Unreleased]` into `[0.3.0]` with the date and a link
-- [ ] Build `dist/lapis-0.3.0` (Linux) and `dist/lapis-0.3.0.exe` (Windows); `GOPROXY=off go test ./...` first
-- [ ] Tag `v0.3.0` and publish a GitHub Release with both binaries. This makes `go install github.com/elkarrde/lapis/cmd/lapis@latest` work (`v0.1.0`/`v0.2.0` declare the old `codeberg.org/elkarrde/lapis` module path)
-- [ ] lapis-web: bump `[params].version` in `hugo.toml`, rebuild (`rm -rf public && hugo --minify`), user uploads `public/` to `iso3200.org/lapis/`
+- [ ] `GOPROXY=off go test ./...`; build all release binaries
+- [ ] Tag `v0.3.0` and publish a GitHub Release with the binaries. This makes `go install github.com/elkarrde/lapis/cmd/lapis@latest` work (`v0.1.0`/`v0.2.0` declare the old `codeberg.org/elkarrde/lapis` module path)
+- [ ] lapis-web: bump `[params].version` in `hugo.toml`, add the macOS/arm64 downloads, rebuild (`rm -rf public && hugo --minify`), user uploads `public/` to `iso3200.org/lapis/`
 - [ ] Update `STATUS.md` (both repos)
 
-Codeberg: left as it is for now (pointer README, last synced at `d1bce71`) until a decision is made — push releases to GitHub only.
+**Codeberg: archive it.** Same reason tidy-exif left (Codeberg restricts
+LLM-assisted projects). Keep the "moved to GitHub" pointer README (last synced
+at `d1bce71`), archive the repo in Codeberg's settings (owner does this in the
+web UI), and stop pushing to the `codeberg` remote; then `git remote remove codeberg`.
+exifscalpel stays on Codeberg (separate decision).
+
+---
+
+## v0.4.0 — Windows right-click app, on winkit
+
+Design in `FUTURE.md` §"Windows: right-click app". Blocked on winkit being
+tagged — see the first item.
+
+- [ ] **Prerequisite (in winkit, not here):** tidy-exif or kmd-exif moves onto
+      winkit first and passes its `wine-check.sh` + real Windows, so a regression
+      is clearly winkit's; then tag winkit **v0.1.0**. lapis must not use
+      `replace => ../winkit`: builds have to stay vendored and offline from the
+      repo alone (`GOPROXY=off`).
+- [ ] `require github.com/elkarrde/winkit` + `golang.org/x/sys` (BSD-3, pure Go, links
+      into the one file — run-time rule holds); `go mod vendor`
+- [ ] `internal/strip`: an `Inspect` (what a file carries, per level: GPS, IPTC/XMP
+      location, camera/serial fields, thumbnail, trailer) — feeds the confirm box
+- [ ] CLI `--dry-run`: report what `Inspect` finds, write nothing (the v2 audit item, pulled forward)
+- [ ] `cmd/lapis-win` (`-H=windowsgui`), installed as `lapis.exe`: `winui.Gather` →
+      inspect → confirm once → strip into `_lapis/` → summary box (`Processed / Skipped /
+      Errors`, the `_lapis/` folder, offer to open it). The `clean` steganography
+      warning goes in a message box. Never `--in-place` from the menu.
+- [ ] One verb, "Remove metadata (lapis)", on `.jpg`/`.jpeg`, folders and folder background;
+      Send To entry. Level from the settings file (default `no-camera`), named in the
+      confirm box.
+- [ ] Settings: `%APPDATA%\lapis\lapis.toml` (`level`, `rename`, `time`,
+      `time-range-start/end`) via `github.com/BurntSushi/toml` (MIT, pure Go; same as
+      tidy-exif). winkit's convention: no file = defaults; `-settings` creates an inert
+      template and opens Notepad; Start-menu "lapis settings"; bad syntax / unknown key
+      stops before writing; uninstall keeps it and says where. CLI keeps flags only
+      (maybe a `--config` later).
+- [ ] `-install` / `-uninstall` / `-uninstall-quiet`, setup exe via `setup.IsSetupName`
+- [ ] **Breaking (accepted — nobody uses `lapis.exe` yet):** the Windows CLI becomes
+      `lapis-cli.exe`; `lapis.exe` is the installed right-click app. Linux/macOS keep `lapis`.
+      Changelog + README + site must say so.
+- [ ] Icon + version + asInvoker manifest via winkit `cmd/winres` (replaces the
+      go-winres plan): rounded-square `logo-bg.svg` from `lapis-web/static/img/`, rendered
+      at 16/32/48/256 (plain outline is too faint at 16px). Commit the `.syso`; regenerate each release.
+- [ ] Release zip via winkit `cmd/winzip`: `lapis-<v>-windows-amd64.zip` →
+      `lapis-<v>/` with `lapis-setup-<v>.exe`, `lapis-cli.exe`, `LICENSE.txt`, `README.md`
+- [ ] `wine-check.sh` ported from tidy-exif; then owner tests on real Windows 10 + 11
+      (incl. 15+ file selections and `--time shift` across a batch)
+- [ ] winkit STATUS/TODO: record lapis as a user
 
 ---
 
@@ -82,17 +166,22 @@ Codeberg: left as it is for now (pointer README, last synced at `d1bce71`) until
 
 ---
 
-## v1.5
+## After v0.4.0
+
+- [ ] In-browser WASM version — see `FUTURE.md` §"Browser version"
+
+## Parked (v1.5 leftovers; not scheduled)
 
 - [ ] `--rename mimic`: camera-style filename schemas (Sony, Canon, Nikon, Fuji, Olympus/OM) with randomised numbers
 - [ ] `--mimic-style [brand]`: force a specific brand schema
 - [ ] `rotate-file` / `rotate-folder` rotation modes for mimic
 - [ ] `--time-set YYYY-MM-DD`: set to a specific date
+- [ ] Shared "EXIF…" cascade (and a "Lapis ▸ Remove GPS / camera info / everything"
+      submenu) — needs cascade support in winkit first; see `FUTURE.md`
 - [x] Windows binary (shipped since v0.1.0)
-- [ ] Windows `.exe` icon + version info: generate `cmd/lapis/rsrc_windows_amd64.syso` (auto-linked by Go, Windows-only; commit it so offline builds keep working) with [go-winres](https://github.com/tc-hib/go-winres) (0BSD, dev-time only: `go run github.com/tc-hib/go-winres@v0.3.3 …`). Icon: rounded-square `logo-bg.svg` from `lapis-web/static/img/` (the plain outline is too faint at 16px), rendered with Inkscape at 16/32/48/256. Regenerate the `.syso` each release so the Properties version matches. Linux ELF has no embedded icon — nothing to do there.
-- [ ] macOS binary
-- [ ] Windows right-click / Send to integration (dual-use exe) and an in-browser WASM version — planned, not scheduled; see `FUTURE.md`
-- [ ] Check what survives in the opaque tail: `jpeg.Parse` stops at the first SOS and `Strip` writes everything after it verbatim at every level, `clean` included — data after EOI (Google Motion Photo MP4, Samsung trailer, …) and marker segments between progressive scans. Test real phone files; if any carry identifying data, drop it (at least at `clean`). See `FUTURE.md` §"Observation to follow up"
+- [x] ~~Windows `.exe` icon via go-winres~~ → moved to v0.4.0, via winkit `cmd/winres`
+- [x] ~~macOS binary~~ → moved to v0.3.0
+- [x] ~~Opaque tail check~~ → moved to v0.3.0 (now a fix, not a check)
 
 ---
 
@@ -101,7 +190,7 @@ Codeberg: left as it is for now (pointer README, last synced at `d1bce71`) until
 - [ ] RAW format support: CR2, ARW, NEF, DNG
 - [ ] PNG support
 - [ ] TIFF support
-- [ ] Audit / dry-run mode: report what would be stripped without writing output
+- [x] ~~Audit / dry-run mode~~ → moved to v0.4.0 (`Inspect` + `--dry-run`, needed by the confirm box)
 - [ ] `indigo` companion binary: no-options, hardcoded clean + UUID + time-random
 
 ---

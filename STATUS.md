@@ -1,6 +1,6 @@
 # Status
 
-*Last updated: 2026-09-22*
+*Last updated: 2026-12-06*
 
 | Field | Value |
 |:--|:--|
@@ -9,9 +9,22 @@
 | Build | passing (`GOPROXY=off go build ./...`; Windows cross-compile OK) |
 | Tests | passing (`cmd/lapis`, `internal/strip`, `internal/rename`, `internal/timestamp`) |
 | Deployed | v0.2.0 published on [GitHub Releases](https://github.com/elkarrde/lapis/releases/tag/v0.2.0) (originally on Codeberg) (2026-07-02) with `lapis-0.2.0` (Linux) and `lapis-0.2.0.exe` (Windows) attached; v0.1.0 likewise (2026-05-22) |
-| Blocker | none. Site live at <https://iso3200.org/lapis/> (2026-09-22), linking to the GitHub releases |
+| Next | v0.3.0 (opaque-tail fix, exifscalpel v0.4.0, macOS + linux-arm64), then v0.4.0 Windows right-click app on winkit — planned 2026-12-06, no code yet; see `TODO.md` |
+| Blocker | none for v0.3.0 (needs real phone sample files). v0.4.0 waits for winkit v0.1.0. Site live at <https://iso3200.org/lapis/> (2026-09-22), linking to the GitHub releases |
 
 ## Notes
+
+**Roadmap set (2026-12-06), no code written.** After reviewing tidy-exif (its
+Windows right-click app shipped in v0.2.0/v0.3.0) and winkit (that code as a
+shared library, untagged): v0.3.0 fixes the opaque tail — data after EOI (Motion
+Photo MP4, Samsung trailer) and segments between progressive scans pass through
+every level, `clean` included — and re-vendors exifscalpel v0.4.0 and adds macOS
+and linux-arm64 builds. v0.4.0 adds the Windows right-click app on winkit
+(`lapis.exe` installed GUI, `lapis-cli.exe` console — a deliberate break, nobody
+uses `lapis.exe` yet), with `strip.Inspect` / `--dry-run` for its confirm box and a
+`%APPDATA%\lapis\lapis.toml` settings file choosing the level. Codeberg to be
+archived. Details: `TODO.md`, `FUTURE.md`.
+
 
 `no-gps`, `no-camera`, and `clean` strip levels are implemented and tested
 (`clean` keeps only structural segments — APP0/SOF/DHT/DQT/DRI/SOS — and drops

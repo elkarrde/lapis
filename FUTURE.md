@@ -1,93 +1,103 @@
 # FUTURE — lapis
 
-Exploratory / not-yet-scheduled work. Captured for later; nothing here is committed
-to a release. Mirrors the plan written for the sibling tool in
+Design notes for work beyond the next release. The Windows right-click app is
+now scheduled (v0.4.0, see `TODO.md`); the rest is not yet committed to a release. Mirrors the plan written for the sibling tool in
 `../tidy-exif/FUTURE.md` (same exifscalpel foundation, same use-case shape), with
 the lapis-specific differences called out.
 
 ---
 
-## Windows: right-click (Explorer) integration + dual-use exe  *(decided, not scheduled; 2026-09-24)*
+## Windows: right-click app on winkit  *(decided 2026-12-06; scheduled for v0.4.0)*
 
-**Goal:** let Windows users strip a JPEG by right-clicking it (or a folder, or a
-selection) in Explorer, while `lapis.exe` keeps working as the CLI it is today.
+**Goal:** let Windows users strip JPEGs by right-clicking files, a selection or a
+folder in Explorer, with the CLI still available. Task list: `TODO.md` §"v0.4.0".
 
-### Console vs GUI: the one hard constraint
+This section replaces the 2026-09-24 sketch (dual-use exe, Send to as the batch
+path). tidy-exif has since shipped the same kind of app (v0.2.0 2026-12-05,
+v0.3.0 2026-12-06, owner-tested on Windows 10 and 11), and its Windows code is
+now the shared library **winkit** (`github.com/elkarrde/winkit`, `../winkit`).
+lapis follows that proven shape instead of designing its own.
 
-A PE binary is *either* console or GUI subsystem, never both. Two acceptable
-shapes (pick when scheduled):
+### Shape (winkit's release shape)
 
-- **One console exe + launch-context detection.** CLI unchanged (stdout, pipes,
-  exit codes). The registry verb / Send to shortcut passes an explicit flag (e.g.
-  `--shell`); a double-click is detected with `GetConsoleProcessList` (we are the
-  only process on our console). Then hide the console at once
-  (`ShowWindow(GetConsoleWindow(), SW_HIDE)`) and report via MessageBox. Cost: a
-  split-second console flash. Side fix: `waitIfWindows` then pauses only when we
-  own the console — today it also pauses inside `cmd`.
-- **Two exes from one source**, like `python.exe`/`pythonw.exe`: `lapis.exe`
-  (console) plus `lapisw.exe` (`-H=windowsgui`) for the verbs and Send to. No
-  flash, no guessing; one extra build line and a second file in the release.
+- **Two exes from one source**, not one dual-use exe: `cmd/lapis-win` built with
+  `-H=windowsgui` (no console flash), installed as `lapis.exe`; the console CLI
+  ships as **`lapis-cli.exe`** on Windows. Linux/macOS keep `lapis` for the CLI.
+  This renames the Windows CLI — accepted, since nobody uses `lapis.exe` yet and a
+  break is cheaper now than later.
+- **The setup exe is the app:** released as `lapis-setup-<v>.exe`, a bare launch
+  under a name containing "setup" installs per-user (`setup.IsSetupName`) into
+  `%LOCALAPPDATA%\Programs\lapis`, with HKCU verbs, Send To, Start menu and a
+  Settings → Apps entry. No admin anywhere; asInvoker manifest.
+- **One zip per release:** `lapis-<v>-windows-amd64.zip` → `lapis-<v>/` with the
+  setup exe, `lapis-cli.exe`, `LICENSE.txt`, `README.md` (`cmd/winzip`).
+- Icon, version info and manifest via winkit `cmd/winres` (replaces the go-winres plan).
 
-Rejected: GUI exe + `AttachConsole(ATTACH_PARENT_PROCESS)` — `cmd` returns the
-prompt immediately and output lands after it.
+### Batching: `winui.Gather` settles the old worry
 
-### Multi-select findings  *(tested on real Windows, 2026-09-24)*
+Explorer starts the exe once per selected file. The 2026-09-24 notes feared this
+would break `--time shift` (one offset per batch) and race `--rename`/collision
+handling in `_lapis/`, and made Send to the preferred batch path. winkit's
+`winui.Gather` (from tidy-exif, proven on real Windows incl. 15+ files) merges
+those launches into **one process and one batch**, so the right-click verb is
+batch-safe: one shift offset, one summary, no concurrent writers. Send To stays as
+a second entry point; folders and folder background get the verb too.
 
-Tested with contextexif (`MultiSelectModel = Document`):
+### Flow
 
-- **≤ 15 files → one process per file**, each with one path. `Document` does not
-  batch the selection into one argv.
-- **≥ 16 files → the verb is not shown at all.**
-- **Launch order depends on where in the selection you right-clicked.**
-- Still to record: `.jpg` + `.jpeg` mix, and whether `MultiSelectModel = Player`
-  keeps the verb visible past 15.
+1. Gather the selection; collect `.jpg`/`.jpeg` (folders: like the CLI).
+2. **Inspect** each file (new `strip.Inspect`) and confirm once: the level, what
+   was found (e.g. "GPS in 3 of 12 files, camera serial in 12"), where output goes
+   (`_lapis/` beside each input), and the settings file if one is in use.
+3. Strip into `_lapis/` — **never `--in-place` from the menu**; originals untouched.
+4. Summary box: `Processed / Skipped / Errors`, names the `_lapis/` folder, offers
+   to open it. At `clean`, the **steganography warning appears in a box** — the one
+   message this level must never lose.
 
-**Why this matters more for lapis than for tidy-exif:** `--time shift` picks
-**one random offset per batch** so relative ordering survives. Per-file launches
-would each pick their own offset — silently breaking that guarantee — and
-`--rename`/collision handling would race across N concurrent processes writing
-into the same `_lapis/`.
+`Inspect` is also the CLI's `--dry-run` (the v2 audit item, pulled forward because
+the confirm box needs it anyway).
 
-### Batch path: "Send to" *(the preferred shape)*
+### Level choice: settings first, a submenu later
 
-A shortcut in `shell:sendto` receives the **whole selection in one process**
-(one argv; no 15-item cap, only the ~32K command-line limit), which keeps
-`--time shift` and the end summary (`Processed: N  Skipped: N  Errors: N`) whole.
-lapis already takes files and directories positionally, in any order with flags,
-so no CLI change is needed for this.
+v0.4.0: **one verb**, "Remove metadata (lapis)", using the level from the settings
+file (default `no-camera`), named in the confirm box. Simplest, and exactly what
+tidy-exif proved. Considered and deferred:
+- three flat verbs (one per level) — clutters every JPEG's menu;
+- a **"Lapis ▸ Remove GPS / Remove camera info / Remove everything" submenu** — the
+  right end state for journalists who pick a level per job, but needs cascade
+  support in winkit (`SubCommands`, the same work as the shared "EXIF…" cascade,
+  `../tidy-exif/FUTURE.md`). Also check how `Gather` behaves when two verbs with
+  different levels are launched at once (it batches paths, not flags).
 
-One shortcut per level reads naturally:
+### Settings file
 
-```
-Send to ▸ Lapis — remove GPS              lapis.exe --shell --level no-gps      <paths>
-Send to ▸ Lapis — remove camera info      lapis.exe --shell --level no-camera   <paths>
-Send to ▸ Lapis — remove all metadata     lapis.exe --shell --level clean       <paths>
-```
+`%APPDATA%\lapis\lapis.toml` per winkit's convention (README §"Per-user
+settings"): keys `level`, `rename`, `time`, `time-range-start`, `time-range-end`.
+No file = defaults; `-settings` creates an inert, all-commented template and opens
+it in Notepad (Start menu: "lapis settings"); bad syntax or an unknown key stops
+the run before anything is written, naming the file; updates and uninstall keep
+it (uninstall says where). Parsed with `github.com/BurntSushi/toml` (MIT, pure Go,
+same as tidy-exif). The CLI keeps flags only for now.
 
-(`reencoded` stays out until it is implemented.) Whether `--rename`/`--time` get
-their own shortcuts or a config default is open.
+Privacy: no settings file unless the user asks for one, no logs, no telemetry —
+the app leaves nothing behind but its install and `_lapis/` output.
 
-The right-click verb stays for one-offs (and as the "Lapis" item in the planned
-shared **EXIF…** cascade — see `../tidy-exif/FUTURE.md` §"Shared "EXIF…" cascade";
-Lapis is already one of its named items). A folder verb (`Directory\shell`,
-optionally with `--recursive`) is the other reliable batch path.
+### Dependencies and the run-time rule
 
-### Right-click specifics
+winkit (MPL-2.0) + `golang.org/x/sys` (BSD-3) + BurntSushi/toml (MIT): all pure Go,
+statically linked into the one exe — the single-self-contained-binary rule holds.
+**winkit must be tagged first** (it is untagged with no app on it as of
+2026-12-06): lapis builds are vendored and offline from the repo alone, so a
+`replace => ../winkit` is not acceptable. Let tidy-exif or kmd-exif move onto
+winkit first (proven apps with Wine checks, so a regression points at winkit),
+tag winkit v0.1.0, then build lapis on it.
 
-- **Default output is already right-click-safe:** results go to `_lapis/` beside
-  the input and originals are never modified without `--in-place`. Keep that for
-  the verbs; do not offer `--in-place` from the menu.
-- The **`clean` steganography warning** must reach the MessageBox, not just
-  stderr — it is the one message this level must never lose.
-- The summary MessageBox reports `Processed / Skipped / Errors`, and names the
-  `_lapis/` folder (or offers to open it).
-- `-install` / `-uninstall` ported from contextexif (`internal/setup` +
-  `internal/shellmenu`): per-user copy under `%LOCALAPPDATA%\Programs`, HKCU
-  verbs for `.jpg`/`.jpeg`, the Send to shortcuts, Settings → Apps entry. Pairs
-  with the pending `.exe` icon item in `TODO.md` (verbs and shortcuts show it).
-- **Run-time-deps rule holds:** `golang.org/x/sys/windows` (registry, as
-  contextexif uses) is pure Go and links into the same one file. Alternatively
-  bind the few Win32 calls via stdlib `syscall.NewLazyDLL` and add no `require`.
+### Multi-select findings  *(contextexif test, 2026-09-24; kept for reference)*
+
+With `MultiSelectModel = Document`: ≤ 15 files → one process per file; ≥ 16 files
+→ the verb was hidden; launch order depends on where you right-clicked. tidy-exif
+later found selections of 15+ files working on Windows 10 with winkit's
+registration (2026-12-05) — re-test with lapis on real Windows.
 
 ---
 
@@ -146,12 +156,12 @@ place, to prove the splice on a real file before any design work.
 
 ---
 
-## Observation to follow up (not part of either plan)
+## Opaque tail — moved to `TODO.md` v0.3.0  *(2026-12-06)*
 
 Noted while checking the WASM splice: exifscalpel's `jpeg.Parse` stops at the
 **first** SOS and returns everything after it as the opaque tail, which `Strip`
-writes **verbatim at every level, including `clean`**. That covers data after
-EOI (e.g. a Google Motion Photo's appended MP4, a Samsung trailer) and any marker
-segment that sits between the scans of a progressive JPEG. Worth checking against
-real phone files whether such data carries identifying metadata lapis should
-drop.
+writes **verbatim at every level, including `clean`** — data after EOI (Google
+Motion Photo MP4, Samsung trailer) and segments between progressive scans. This
+is now scheduled as a fix for v0.3.0. Note for the WASM plan: once the tail is
+cleaned, the output is no longer `strippedHeader + file.slice(sosOffset)` — the
+header-only entry point must also return where the kept scan data ends (EOI).
