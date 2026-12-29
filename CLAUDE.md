@@ -62,8 +62,8 @@ All metadata work operates directly on the binary JPEG segment structure — no 
 
 | Level | Constant | Action |
 |-------|----------|--------|
-| `no-gps` | `LevelNoGPS` | Remove the GPS IFD from APP1 in place (`exif.DetachIFD`), so MakerNotes and the thumbnail survive; rebuild only when that can't remove all of it. Strip IPTC location datasets from APP13 (via `exifscalpel/iptc`) and blank location/GPS fields in XMP (via `xmp.CleanLocation`); XMP is kept, only its location values are cleared. |
-| `no-camera` | `LevelNoCamera` | Excise APP13 entirely. Rebuild APP1 keeping only shooting data tags. Remove all XMP APP1 segments. IFD1 (thumbnail) is never emitted. |
+| `no-gps` | `LevelNoGPS` | Remove the GPS IFD from APP1 in place (`exif.DetachIFD`), so MakerNotes and the thumbnail survive; rebuild only when that can't remove all of it. Strip IPTC location datasets from APP13 (via `exifscalpel/iptc`) and blank location/GPS fields in XMP (via `xmp.CleanLocation`); XMP is kept, only its location values are cleared. EXIF that can't be parsed fails the file (`ErrUnreadableEXIF`), nothing written. |
+| `no-camera` | `LevelNoCamera` | Excise APP13 entirely. Rebuild APP1 keeping only shooting data tags. Remove all XMP APP1 segments. IFD1 (thumbnail) is never emitted. EXIF that can't be parsed is dropped. |
 | `clean` | `LevelClean` | Drop all non-structural segments: keep only APP0 (`0xFFE0`), SOF (`0xFFC0`–`0xFFCF`, excluding `0xFFC4`/`0xFFC8`), DHT (`0xFFC4`), DQT (`0xFFDB`), DRI (`0xFFDD`), SOS/SOI/EOI/RST. Everything else — APP1–APP15, COM (`0xFFFE`), vendor segments — is excised. Print steganography warning to stderr. |
 | `reencoded` | `LevelReencoded` | **Planned, not yet implemented.** Intended to do everything `clean` does plus rework pixel data to defeat pixel-level fingerprints (future `goindigo`). Today `Strip` returns `ErrReencodeNotImplemented` and the CLI exits non-zero before touching any file. Selectable via `--level reencoded` or the `--reencode` shorthand. |
 
@@ -79,6 +79,8 @@ WARNING: Pixel-level steganographic fingerprints are not addressed by --level cl
 **Tags preserved at no-camera level:** ExposureTime, FNumber, ISOSpeedRatings, ApertureValue, ExposureBiasValue, MaxApertureValue, Flash, FocalLength, FocalLengthIn35mmFilm, ImageWidth, ImageLength, ColorSpace, DateTimeOriginal.
 
 ### EXIF IFD parser and serializer (`internal/strip/exif.go`)
+
+Find EXIF segments with `holdsEXIF` (`strip.go`), not `jpeg.IsEXIF`: other software reads EXIF with a nonstandard header, so it must not pass through as an unknown APP1.
 
 `parseEXIF` reads all IFD entries and resolves their values from TIFF data offsets into `[]byte`. Sub-IFDs (Exif, GPS) are followed and stored separately. IFD1 (thumbnail) is not parsed, so every rebuild drops it — its entries reference raw thumbnail bytes by offset that cannot be safely relocated without specialized handling.
 
@@ -146,6 +148,7 @@ Required strip test cases (all passing):
 - JPEG with no metadata → passes through without corruption
 - JPEG with IFD1 thumbnail → thumbnail absent after `no-camera`
 - `no-gps` on a camera-shaped EXIF (`cameraEXIF`) → MakerNote offset and thumbnail survive, no GPS left; falls back to a rebuild when GPS remains elsewhere
+- EXIF that can't be parsed (`damagedEXIF`) → `ErrUnreadableEXIF` and no output at `no-gps`; dropped at `no-camera`
 - `reencoded` level → `Strip` returns `ErrReencodeNotImplemented`, no output written
 
 ## v1 scope boundary

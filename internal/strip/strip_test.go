@@ -451,6 +451,49 @@ func TestNoGPS_FallsBackToRebuild(t *testing.T) {
 	}
 }
 
+// damagedEXIF returns payloads that exif.Parse rejects but that still hold a GPS
+// position, most of which ExifTool can read.
+func damagedEXIF(bo binary.AppendByteOrder) map[string][]byte {
+	edit := func(f func(p []byte)) []byte {
+		p := newCameraEXIF(bo, 0).payload
+		f(p)
+		return p
+	}
+	return map[string][]byte{
+		"TIFF magic":       edit(func(p []byte) { copy(p[8:], "\x2B\x2B") }),
+		"byte order":       edit(func(p []byte) { copy(p[6:], "ZZ") }),
+		"IFD0 entry count": edit(func(p []byte) { copy(p[14:], "\xFF\xFF") }),
+		"header last byte": edit(func(p []byte) { p[5] = 0xFF }),
+		"header case":      edit(func(p []byte) { copy(p, "EXIF") }),
+		"byte in front":    append([]byte{0xFF}, newCameraEXIF(bo, 0).payload...),
+	}
+}
+
+func TestUnreadableEXIF(t *testing.T) {
+	eachByteOrder(t, func(t *testing.T, bo binary.AppendByteOrder) {
+		for name, payload := range damagedEXIF(bo) {
+			t.Run(name, func(t *testing.T) {
+				var b jpegBuilder
+				b.add(0xE0, app0())
+				b.add(0xE1, payload)
+				b.add(0xC0, sof0())
+
+				var out bytes.Buffer
+				err := Strip(bytes.NewReader(b.bytes()), &out, LevelNoGPS, nil)
+				if !errors.Is(err, ErrUnreadableEXIF) {
+					t.Errorf("no-gps: error = %v, want ErrUnreadableEXIF", err)
+				}
+				if out.Len() != 0 {
+					t.Errorf("no-gps: wrote %d bytes despite the error", out.Len())
+				}
+				if hasMarker(stripTo(t, b.bytes(), LevelNoCamera), 0xE1) {
+					t.Error("no-camera: unreadable EXIF kept")
+				}
+			})
+		}
+	})
+}
+
 func TestNoGPS_TimeInPlace(t *testing.T) {
 	ts := time.Date(2021, 3, 4, 9, 8, 7, 0, time.UTC)
 	eachByteOrder(t, func(t *testing.T, bo binary.AppendByteOrder) {

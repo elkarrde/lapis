@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   time (`ctime`) cannot be set from userspace and will show when lapis ran.
 
 ### Fixed
+- **`no-gps` no longer passes on EXIF it can't read.** It kept such data as it was,
+  GPS position included, and reported success. The photo now counts as an error and
+  nothing is written for it; `no-camera` and `clean` still process it, by dropping
+  that data.
+- **`no-gps` and `no-camera` recognise EXIF with a nonstandard header** (such as a
+  stray byte in front). Both levels passed it through untouched, although ExifTool
+  can read the GPS position in it.
 - **`no-gps` no longer damages camera metadata or drops the thumbnail.** It
   rebuilt the EXIF block of every photo, with GPS or without, which broke the
   offsets in many MakerNotes (on a Sony photo 121 of 239 tags were lost or

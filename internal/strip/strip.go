@@ -33,6 +33,10 @@ const (
 // Pixel-level rework is planned future work (goindigo) and is not yet available.
 var ErrReencodeNotImplemented = errors.New("reencoded level not yet implemented: pixel rework is planned (goindigo)")
 
+// ErrUnreadableEXIF is returned (wrapped) at the no-gps level for a photo whose
+// EXIF can't be parsed: a GPS position in it can't be found, let alone removed.
+var ErrUnreadableEXIF = errors.New("cannot read the EXIF data, so cannot remove a GPS position from it (levels no-camera and clean drop such data whole)")
+
 const cleanWarning = `WARNING: Pixel-level steganographic fingerprints are not addressed by --level clean.
          Camera manufacturers (Canon, Nikon, Fuji) may embed invisible identifying
          patterns in image data. Use --level reencoded (planned) for full mitigation.`
@@ -114,7 +118,7 @@ func processSegments(segs []jpeg.Segment, level Level, exifTime *time.Time) ([]j
 			switch {
 			case s.Marker == 0xED: // APP13 / IPTC — excise entirely
 			case jpeg.IsXMP(s): // XMP APP1 — excise
-			case jpeg.IsEXIF(s):
+			case holdsEXIF(s):
 				newData, err := processNoCameraEXIF(s.Data, exifTime)
 				if err == nil {
 					out = append(out, jpeg.Segment{Marker: 0xE1, Data: newData})
@@ -128,13 +132,14 @@ func processSegments(segs []jpeg.Segment, level Level, exifTime *time.Time) ([]j
 	case LevelNoGPS:
 		for _, s := range segs {
 			switch {
-			case jpeg.IsEXIF(s):
+			case holdsEXIF(s):
 				newData, err := processNoGPSEXIF(s.Data, exifTime)
 				if err != nil {
-					out = append(out, s) // best-effort: keep original on parse failure
-				} else {
-					out = append(out, jpeg.Segment{Marker: 0xE1, Data: newData})
+					// Fail the file: keeping the segment could leave the location
+					// in, and dropping it would lose what no-gps promises to keep.
+					return nil, fmt.Errorf("%w: %w", ErrUnreadableEXIF, err)
 				}
+				out = append(out, jpeg.Segment{Marker: 0xE1, Data: newData})
 			case jpeg.IsXMP(s): // XMP APP1 — blank location values, keep the rest
 				out = appendNoGPSXMP(out, s)
 			case s.Marker == 0xED: // APP13 / IPTC — strip location datasets only
@@ -145,6 +150,15 @@ func processSegments(segs []jpeg.Segment, level Level, exifTime *time.Time) ([]j
 		}
 	}
 	return out, nil
+}
+
+// holdsEXIF reports whether s is an EXIF segment, including one whose header is
+// not the standard "Exif\0\0" that jpeg.IsEXIF and exif.Parse require: another
+// last byte, other letter case, or up to four stray bytes in front. ExifTool reads
+// those, so they must not pass through as an unknown APP1.
+func holdsEXIF(s jpeg.Segment) bool {
+	head := s.Data[:min(len(s.Data), 4+len("Exif\x00"))]
+	return s.Marker == 0xE1 && bytes.Contains(bytes.ToLower(head), []byte("exif\x00"))
 }
 
 // noGPSLocationDatasets are the IPTC-IIM record-2 datasets that carry location

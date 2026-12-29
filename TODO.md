@@ -43,8 +43,14 @@ Work:
 - [ ] `--time` leaves dates in XMP (`xmp:CreateDate`, `photoshop:DateCreated`) and IPTC
       (2:55, 2:60, 2:62, 2:63) as they were at `no-gps`, so the real date can still be
       read (seen 2026-12-29 on a Lightroom-edited Sony photo). Rewrite or blank them.
-- [ ] `no-gps` keeps an EXIF segment it can't parse, GPS and all, and reports success
-      (`processSegments`; from reading the code). Drop the segment, or fail the file.
+- [x] `no-gps` kept an EXIF segment it can't parse, GPS and all, and reported success.
+      Now fails the file (`ErrUnreadableEXIF`). EXIF with a nonstandard header also
+      passed through, at `no-camera` too; now recognised (`holdsEXIF`).
+- [ ] `no-gps` keeps IPTC it can't parse, City and all, and reports success
+      (`appendNoGPSIPTC`; reproduced with junk bytes after the last resource block).
+- [ ] Extended XMP (APP1 `http://ns.adobe.com/xmp/extension/`) isn't recognised: `no-gps`
+      leaves a location in it readable, and `no-camera` (the default) keeps the segment,
+      though without the main XMP ExifTool ignores it (reproduced on a synthetic file).
 - [ ] Release builds: add macOS (`darwin/amd64`, `darwin/arm64`) and `linux/arm64`
       beside Linux amd64 and Windows (all plain cross-compiles). macOS binaries are
       unsigned: say in the README how to get past Gatekeeper (`xattr -d com.apple.quarantine`).
@@ -180,6 +186,10 @@ tagged — see the first item.
 - [ ] `--mimic-style [brand]`: force a specific brand schema
 - [ ] `rotate-file` / `rotate-folder` rotation modes for mimic
 - [ ] `--time-set YYYY-MM-DD`: set to a specific date
+- [ ] Unreadable EXIF as a choice (owner's idea, 2026-12-29, undecided): ship it on purpose
+      so its content is unavailable, behind a flag, checkbox or dialog; `indigo` needs an
+      answer too. Caveat: what lapis can't parse, ExifTool often can (3 of 5 damaged
+      variants still gave the GPS position), so the bytes would have to be overwritten.
 - [ ] Shared "EXIF…" cascade (and a "Lapis ▸ Remove GPS / camera info / everything"
       submenu) — needs cascade support in winkit first; see `FUTURE.md`
 - [x] Windows binary (shipped since v0.1.0)

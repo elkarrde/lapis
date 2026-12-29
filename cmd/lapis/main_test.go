@@ -128,6 +128,36 @@ func TestRun_InPlaceRenameMovesOriginal(t *testing.T) {
 	}
 }
 
+// TestRun_UnreadableEXIFWritesNothing: at no-gps a photo whose EXIF can't be read
+// counts as an error, and neither output mode leaves a file that looks processed.
+func TestRun_UnreadableEXIFWritesNothing(t *testing.T) {
+	dir := t.TempDir()
+	in := filepath.Join(dir, "photo.jpg")
+	var buf bytes.Buffer
+	if err := jpeg.Write(&buf, []jpeg.Segment{
+		{Marker: 0xE1, Data: []byte("Exif\x00\x00not a TIFF header")},
+		{Marker: 0xC0, Data: []byte{8, 0, 1, 0, 1, 1, 1, 0x11, 0}},
+	}, []byte{0xFF, 0xD9}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(in, buf.Bytes(), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, inPlace := range []bool{false, true} {
+		p, s, e := run(in, options{level: strip.LevelNoGPS, inPlace: inPlace})
+		if p != 0 || s != 0 || e != 1 {
+			t.Errorf("inPlace=%v: processed=%d skipped=%d errors=%d, want 0/0/1", inPlace, p, s, e)
+		}
+		if after, _ := os.ReadFile(in); !bytes.Equal(after, buf.Bytes()) {
+			t.Errorf("inPlace=%v: the original was changed", inPlace)
+		}
+		if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+			t.Errorf("inPlace=%v: %d entries in the folder, want only the original", inPlace, len(entries))
+		}
+	}
+}
+
 func TestNormaliseArgs(t *testing.T) {
 	fs := flag.NewFlagSet("test", flag.ContinueOnError)
 	fs.String("level", "", "")
