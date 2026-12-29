@@ -17,6 +17,8 @@ users, and the tail fix changes what `clean` writes.
 Already on `main` since v0.2.0:
 - Module path moved to `github.com/elkarrde/lapis` (`9a9d067`)
 - Linux `ctime` note when `--time` is used (`54c25e4`)
+- `no-gps` edits EXIF in place: MakerNotes and the thumbnail survive
+- exifscalpel v0.5.0 re-vendored (`jpeg.Write` no longer wraps an oversized segment)
 
 Work:
 - [ ] **Opaque tail (the priority — a privacy gap, not a feature).** exifscalpel's
@@ -38,9 +40,11 @@ Work:
   - [ ] Tests with synthetic fixtures (`jpegBuilder` + trailer, + between-scan COM/APP1);
         then verify the built binary against the real samples.
   - [ ] Document the behaviour in README / CLAUDE.md level table; changelog entry.
-- [ ] Re-vendor exifscalpel **v0.4.0** (from v0.2.0): `jpeg.Write` no longer wraps
-      a >65533-byte segment into a corrupt file. lapis mostly shrinks segments, so low
-      risk today, but it's a correctness fix. Bump `go.mod`, `go mod vendor`, commit.
+- [ ] `--time` leaves dates in XMP (`xmp:CreateDate`, `photoshop:DateCreated`) and IPTC
+      (2:55, 2:60, 2:62, 2:63) as they were at `no-gps`, so the real date can still be
+      read (seen 2026-12-29 on a Lightroom-edited Sony photo). Rewrite or blank them.
+- [ ] `no-gps` keeps an EXIF segment it can't parse, GPS and all, and reports success
+      (`processSegments`; from reading the code). Drop the segment, or fail the file.
 - [ ] Release builds: add macOS (`darwin/amd64`, `darwin/arm64`) and `linux/arm64`
       beside Linux amd64 and Windows (all plain cross-compiles). macOS binaries are
       unsigned: say in the README how to get past Gatekeeper (`xattr -d com.apple.quarantine`).
@@ -49,7 +53,7 @@ Work:
 
 Release steps:
 - [x] `CHANGELOG.md`: `[Unreleased]` covers the module path move and the ctime note
-- [ ] Changelog: add the tail fix, exifscalpel bump, new platforms
+- [ ] Changelog: add the tail fix, new platforms
 - [ ] Bump `version` in `cmd/lapis/main.go`; turn `[Unreleased]` into `[0.3.0]` with the date and a link
 - [ ] `GOPROXY=off go test ./...`; build all release binaries
 - [ ] Tag `v0.3.0` and publish a GitHub Release with the binaries. This makes `go install github.com/elkarrde/lapis/cmd/lapis@latest` work (`v0.1.0`/`v0.2.0` declare the old `codeberg.org/elkarrde/lapis` module path)

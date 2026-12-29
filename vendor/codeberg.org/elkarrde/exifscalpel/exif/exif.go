@@ -7,15 +7,26 @@
 // "Exif\x00\x00" signature) and does not import the jpeg package, so it stays
 // independently usable and testable.
 //
-// Two editing modes are offered, neither forced:
+// Four editing modes are offered, none forced:
 //
 //   - Rebuild: Parse a payload into *Data, mutate it with Set/Remove/RemoveIFD,
 //     then Build a fresh payload. The result may differ in length from the
-//     input — correct when removing tags or whole IFDs.
+//     input — correct when removing tags or whole IFDs. It re-lays the whole
+//     TIFF block and drops IFD1, so it breaks a MakerNote that holds offsets.
 //   - In-place: OverwriteValueInPlace patches an IFD0 entry's value bytes
 //     within the original payload, NUL-padded to the original length, so the
 //     payload size and every TIFF/JPEG offset are preserved. Suited to
 //     scrubbing ASCII tags such as Software without moving offsets.
+//   - Append: AppendSet adds or replaces entries in IFD0, the Exif or the GPS
+//     IFD by appending a relocated copy of that IFD; every existing byte keeps
+//     its offset, so MakerNotes and IFD1 survive. The payload grows. Suited to
+//     adding tags a camera never wrote (EXIF LensModel on a Dynax 7D).
+//   - Detach: DetachIFD zeroes the GPS or the Exif IFD and takes its pointer out
+//     of IFD0; the length and every other offset stay, so MakerNotes and IFD1
+//     survive. The way to remove GPS data from a camera file.
+//
+// ValueRange locates any entry's value bytes, for reading or patching data
+// the package does not interpret, such as a MakerNote's.
 //
 // The IFD engine is lifted from codeberg.org/elkarrde/lapis; the in-place mode
 // is re-expressed from codeberg.org/elkarrde/tidy-exif.
@@ -240,6 +251,8 @@ func (d *Data) Remove(id IFDID, tag uint16) {
 
 // RemoveIFD drops a whole IFD. For ExifIFD/GPSIFD it also removes the dangling
 // pointer entry from IFD0 (e.g. RemoveIFD(GPSIFD) excises GPS wholesale).
+// It takes a Build to have effect, which can corrupt a MakerNote and drops
+// IFD1; DetachIFD removes a sub-IFD without either.
 func (d *Data) RemoveIFD(id IFDID) {
 	switch id {
 	case ExifIFD:
@@ -452,18 +465,34 @@ func ReadValue(payload []byte, tag uint16) string {
 	return string(bytes.TrimSpace(v))
 }
 
-// ifd0ValueRange returns the byte range [start,end) within payload holding the
-// IFD0 entry value for tag. found=false with err=nil means the tag is absent;
-// err!=nil means the payload is not parseable EXIF or the range is invalid.
+// ifd0ValueRange is ValueRange for IFD0, the in-place path's original scope.
 func ifd0ValueRange(payload []byte, tag uint16) (start, end int, found bool, err error) {
+	return ValueRange(payload, IFD0, tag)
+}
+
+// ValueRange returns the byte range [start,end) within payload that holds the
+// value of tag's entry in IFD id — the inline 4-byte field or the external
+// bytes it points at, trimmed to Count values of its Type. It is how a caller
+// reaches data this package does not interpret, such as a MakerNote's bytes,
+// to read or patch them in place; offsets inside those bytes are the caller's.
+//
+// found=false with err=nil means the IFD has no such entry, or its value is
+// empty; an absent sub-IFD is an error wrapping ErrIFDAbsent. err is also
+// non-nil when the payload is not parseable EXIF, the entry has an unknown
+// type, or the range lies outside the payload.
+func ValueRange(payload []byte, id IFDID, tag uint16) (start, end int, found bool, err error) {
 	order, ifd0, ok := tiffIFD0(payload)
 	if !ok {
 		return 0, 0, false, fmt.Errorf("not parseable EXIF")
 	}
+	ifd, _, err := locateIFD(payload, order, ifd0, id)
+	if err != nil {
+		return 0, 0, false, err
+	}
 	tiff := len(exifSig)
-	n := int(order.Uint16(payload[ifd0:]))
+	n := int(order.Uint16(payload[ifd:]))
 	for e := 0; e < n; e++ {
-		off := ifd0 + 2 + e*12
+		off := ifd + 2 + e*12
 		if off+12 > len(payload) {
 			break
 		}
@@ -486,7 +515,7 @@ func ifd0ValueRange(payload []byte, tag uint16) (start, end int, found bool, err
 			start = tiff + int(order.Uint32(payload[off+8:]))
 		}
 		end = start + length
-		if start < tiff || end > len(payload) {
+		if start < tiff || end > len(payload) || end < start {
 			return 0, 0, false, fmt.Errorf("tag 0x%04X value out of range", tag)
 		}
 		return start, end, true, nil

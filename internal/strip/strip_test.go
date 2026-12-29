@@ -220,6 +220,12 @@ func exifDateTime(t *testing.T, data []byte, id exif.IFDID, tag uint16) (string,
 	if app1 == nil {
 		return "", false
 	}
+	return exifDateTimeIn(t, app1, id, tag)
+}
+
+// exifDateTimeIn is exifDateTime for an EXIF payload.
+func exifDateTimeIn(t *testing.T, app1 []byte, id exif.IFDID, tag uint16) (string, bool) {
+	t.Helper()
 	d, err := exif.Parse(app1)
 	if err != nil {
 		t.Fatalf("exif.Parse on output: %v", err)
@@ -296,6 +302,170 @@ func TestNoGPS_RemovesGPS(t *testing.T) {
 	if !found {
 		t.Error("no-gps: Make tag unexpectedly removed")
 	}
+}
+
+// cameraEXIF lays out by hand what a camera writes and Build can't: a MakerNote
+// holding an offset from the TIFF header, and IFD1 with a thumbnail.
+// Offsets below are from the TIFF header (payload index 6).
+type cameraEXIF struct {
+	payload []byte
+	bo      binary.AppendByteOrder
+}
+
+const (
+	camDate      = "2019:07:01 12:00:00"
+	camThumbDate = "2019:07:01 12:00:01"
+	camPreview   = "MAKERNOTE-PREVIEW"
+	camThumb     = "\xFF\xD8THUMBNAIL\xFF\xD9"
+	camLat       = "GPSLATITUDE-24-BYTES-XYZ"
+
+	camIFD1GPS = 1 << iota // IFD1 has a GPS pointer too
+	camNoGPS               // no GPS IFD at all
+	camShared              // the GPS value overlaps the MakerNote
+)
+
+func newCameraEXIF(bo binary.AppendByteOrder, opts int) cameraEXIF {
+	const (
+		ifd0, exifIFD, gpsIFD, ifd1            = 8, 100, 200, 250
+		date, note, preview, lat, tdate, thumb = 350, 380, 400, 420, 450, 480
+		size                                   = 500
+	)
+	b := make([]byte, size)
+	entries := func(at, next int, es ...[4]int) {
+		out := bo.AppendUint16(nil, uint16(len(es)))
+		for _, e := range es {
+			out = bo.AppendUint16(out, uint16(e[0]))
+			out = bo.AppendUint16(out, uint16(e[1]))
+			out = bo.AppendUint32(out, uint32(e[2]))
+			out = bo.AppendUint32(out, uint32(e[3]))
+		}
+		copy(b[at:], bo.AppendUint32(out, uint32(next)))
+	}
+	if bo.String() == "LittleEndian" {
+		copy(b, "II")
+	} else {
+		copy(b, "MM")
+	}
+	copy(b[2:], bo.AppendUint32(bo.AppendUint16(nil, 42), ifd0))
+
+	main := [][4]int{{0x0132, 2, 20, date}, {0x8769, 4, 1, exifIFD}}
+	if opts&camNoGPS == 0 {
+		main = append(main, [4]int{0x8825, 4, 1, gpsIFD})
+		latAt := lat
+		if opts&camShared != 0 {
+			latAt = note
+		}
+		entries(gpsIFD, 0, [4]int{0x0002, 5, 3, latAt})
+		copy(b[lat:], camLat)
+	}
+	entries(ifd0, ifd1, main...)
+	entries(exifIFD, 0, [4]int{0x9003, 2, 20, date}, [4]int{0x9004, 2, 20, date}, [4]int{0x927C, 7, 8, note})
+	thumbIFD := [][4]int{{0x0132, 2, 20, tdate}, {0x0201, 4, 1, thumb}, {0x0202, 4, 1, len(camThumb)}}
+	if opts&camIFD1GPS != 0 {
+		thumbIFD = append(thumbIFD, [4]int{0x8825, 4, 1, gpsIFD})
+	}
+	entries(ifd1, 0, thumbIFD...)
+
+	copy(b[date:], camDate)
+	copy(b[note:], append([]byte("MKN\x00"), bo.AppendUint32(nil, preview)...))
+	copy(b[preview:], camPreview)
+	copy(b[tdate:], camThumbDate)
+	copy(b[thumb:], camThumb)
+	return cameraEXIF{append([]byte("Exif\x00\x00"), b...), bo}
+}
+
+// strip runs Strip on a JPEG holding the payload and returns the EXIF it leaves.
+func (c cameraEXIF) strip(t *testing.T, ts *time.Time) []byte {
+	t.Helper()
+	var b jpegBuilder
+	b.add(0xE0, app0())
+	b.add(0xE1, c.payload)
+	b.add(0xC0, sof0())
+	out := findSegment(stripToTime(t, b.bytes(), LevelNoGPS, ts), 0xE1)
+	if out == nil {
+		t.Fatal("EXIF APP1 missing from output")
+	}
+	return out
+}
+
+// checkIntact follows the MakerNote's offset and the thumbnail's.
+func (c cameraEXIF) checkIntact(t *testing.T, out []byte) {
+	t.Helper()
+	if len(out) != len(c.payload) {
+		t.Fatalf("EXIF length %d, want %d", len(out), len(c.payload))
+	}
+	start, _, found, err := exif.ValueRange(out, exif.ExifIFD, 0x927C)
+	if err != nil || !found {
+		t.Fatalf("MakerNote gone (err %v)", err)
+	}
+	at := 6 + int(c.bo.(binary.ByteOrder).Uint32(out[start+4:]))
+	if at+len(camPreview) > len(out) || string(out[at:at+len(camPreview)]) != camPreview {
+		t.Error("the MakerNote's offset no longer leads to its data")
+	}
+	if !bytes.Contains(out, []byte(camThumb)) {
+		t.Error("thumbnail gone")
+	}
+}
+
+func eachByteOrder(t *testing.T, f func(t *testing.T, bo binary.AppendByteOrder)) {
+	for _, bo := range []binary.AppendByteOrder{binary.LittleEndian, binary.BigEndian} {
+		t.Run(bo.String(), func(t *testing.T) { f(t, bo) })
+	}
+}
+
+func TestNoGPS_KeepsMakerNoteAndThumbnail(t *testing.T) {
+	eachByteOrder(t, func(t *testing.T, bo binary.AppendByteOrder) {
+		c := newCameraEXIF(bo, 0)
+		out := c.strip(t, nil)
+		c.checkIntact(t, out)
+		if hasGPSPointer(out) || bytes.Contains(out, []byte(camLat)) {
+			t.Error("GPS data left in the output")
+		}
+	})
+}
+
+func TestNoGPS_WithoutGPSLeavesEXIFUntouched(t *testing.T) {
+	eachByteOrder(t, func(t *testing.T, bo binary.AppendByteOrder) {
+		c := newCameraEXIF(bo, camNoGPS)
+		if !bytes.Equal(c.strip(t, nil), c.payload) {
+			t.Error("EXIF without GPS was changed")
+		}
+	})
+}
+
+// When the location can't be removed in place, removing it wins over keeping
+// MakerNotes and the thumbnail.
+func TestNoGPS_FallsBackToRebuild(t *testing.T) {
+	for name, opts := range map[string]int{"GPS pointer in IFD1": camIFD1GPS, "shared bytes": camShared} {
+		t.Run(name, func(t *testing.T) {
+			eachByteOrder(t, func(t *testing.T, bo binary.AppendByteOrder) {
+				out := newCameraEXIF(bo, opts).strip(t, nil)
+				if hasGPSPointer(out) || bytes.Contains(out, []byte(camLat)) {
+					t.Error("GPS data left in the output")
+				}
+				if _, ok := exifDateTimeIn(t, out, exif.ExifIFD, 0x9003); !ok {
+					t.Error("the rebuild lost DateTimeOriginal")
+				}
+			})
+		})
+	}
+}
+
+func TestNoGPS_TimeInPlace(t *testing.T) {
+	ts := time.Date(2021, 3, 4, 9, 8, 7, 0, time.UTC)
+	eachByteOrder(t, func(t *testing.T, bo binary.AppendByteOrder) {
+		c := newCameraEXIF(bo, 0)
+		out := c.strip(t, &ts)
+		c.checkIntact(t, out)
+		if bytes.Contains(out, []byte(camDate)) || bytes.Contains(out, []byte(camThumbDate)) {
+			t.Error("an original date is left (IFD0, Exif or IFD1)")
+		}
+		for id, tag := range map[exif.IFDID]uint16{exif.IFD0: 0x0132, exif.ExifIFD: 0x9003} {
+			if got, _ := exifDateTimeIn(t, out, id, tag); got != "2021:03:04 09:08:07" {
+				t.Errorf("tag 0x%04X = %q", tag, got)
+			}
+		}
+	})
 }
 
 func TestNoGPS_StripsIPTCLocation(t *testing.T) {

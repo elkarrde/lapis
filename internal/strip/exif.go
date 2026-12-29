@@ -7,16 +7,21 @@
 package strip
 
 import (
+	"bytes"
+	"encoding/binary"
+	"errors"
 	"time"
 
 	"codeberg.org/elkarrde/exifscalpel/exif"
 )
 
 // This file holds lapis's EXIF stripping *policy* — which tags each level keeps
-// or removes. The TIFF/IFD parse and rebuild engine lives in
-// codeberg.org/elkarrde/exifscalpel/exif; we parse into exif.Data, filter the
-// IFDs per the level, and let exif.Data.Build reserialize (it reconciles the
-// sub-IFD pointer entries from the populated sub-IFDs).
+// or removes. The TIFF/IFD engine lives in codeberg.org/elkarrde/exifscalpel/exif.
+//
+// no-camera parses into exif.Data, filters the IFDs, and lets exif.Data.Build
+// reserialize (it reconciles the sub-IFD pointer entries). no-gps promises to
+// keep everything but the location, so it edits in place: a rebuild moves the
+// data that MakerNotes point at and drops the thumbnail.
 
 // filterKeep returns only the entries whose tag is in keep.
 func filterKeep(entries []exif.Entry, keep map[uint16]bool) []exif.Entry {
@@ -109,15 +114,132 @@ func processNoCameraEXIF(data []byte, exifTime *time.Time) ([]byte, error) {
 	return d.Build()
 }
 
-// no-gps: remove GPS sub-IFD and any other unresolvable pointer sub-IFDs.
-// All other IFD0 and Exif sub-IFD data is preserved.
+// processNoGPSEXIF removes the GPS IFD and keeps everything else. It edits in
+// place when it can, and otherwise rebuilds the block: that can damage MakerNotes
+// and drops the thumbnail, but no-gps must never leave the location in.
+func processNoGPSEXIF(data []byte, exifTime *time.Time) ([]byte, error) {
+	if out, ok := noGPSInPlace(data, exifTime); ok {
+		return out, nil
+	}
+	return rebuildNoGPSEXIF(data, exifTime)
+}
+
+// noGPSInPlace removes the GPS IFD without moving any other byte. ok is false
+// when that isn't possible or wouldn't be enough: the GPS data overlaps other
+// data, another GPS pointer remains (in IFD1, or in the thumbnail's own EXIF), or
+// a date couldn't be rewritten.
+func noGPSInPlace(data []byte, exifTime *time.Time) (out []byte, ok bool) {
+	out, err := exif.DetachIFD(data, exif.GPSIFD)
+	if errors.Is(err, exif.ErrIFDAbsent) {
+		out = bytes.Clone(data)
+	} else if err != nil {
+		return nil, false
+	}
+	if hasGPSPointer(out) {
+		return nil, false
+	}
+	if exifTime != nil && !patchEXIFDateTimes(out, *exifTime) {
+		return nil, false
+	}
+	return out, true
+}
+
+// hasGPSPointer reports whether a GPS IFD pointer entry (tag 0x8825, type LONG
+// or IFD, count 1) is anywhere in b, in either byte order. It looks at raw bytes
+// rather than walking the IFDs, so it also sees places exif doesn't parse. A
+// chance match only costs a rebuild.
+func hasGPSPointer(b []byte) bool {
+	for _, typ := range []uint16{4, 13} {
+		for _, bo := range []binary.AppendByteOrder{binary.LittleEndian, binary.BigEndian} {
+			entry := bo.AppendUint32(bo.AppendUint16(bo.AppendUint16(nil, exif.GPSIFDPointer), typ), 1)
+			if bytes.Contains(b, entry) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// patchEXIFDateTimes is setEXIFDateTimes for the in-place path: it overwrites the
+// 19 date characters where they are. It finds DateTime entries by their raw bytes,
+// so it also reaches the thumbnail's (IFD1), which exif doesn't parse. It reports
+// false when a date may be left as it was, and the caller must then rebuild.
+func patchEXIFDateTimes(payload []byte, t time.Time) bool {
+	const tiff = 6 // after "Exif\0\0"; value offsets count from here
+	if bytes.Contains(payload[tiff:], payload[:tiff]) {
+		return false // an image inside has EXIF of its own
+	}
+	d, err := exif.Parse(payload)
+	if err != nil {
+		return false
+	}
+	want := []byte(t.Format(exifDateTimeLayout))
+	for _, tag := range []uint16{tagDateTime, tagDateTimeOriginal, tagDateTimeDigitized} {
+		for e := tiff + 8; e+12 <= len(payload); e++ {
+			if d.ByteOrder.Uint16(payload[e:]) != tag || d.ByteOrder.Uint16(payload[e+2:]) != 2 {
+				continue
+			}
+			start := tiff + int64(d.ByteOrder.Uint32(payload[e+8:]))
+			end := start + int64(len(want))
+			if int64(d.ByteOrder.Uint32(payload[e+4:])) < int64(len(want)) || end > int64(len(payload)) {
+				continue
+			}
+			if v := payload[start:end]; isEXIFDate(v) {
+				copy(v, want)
+			}
+		}
+	}
+
+	// Check the result rather than trust the search.
+	if d, err = exif.Parse(payload); err != nil {
+		return false
+	}
+	for _, f := range []struct {
+		id  exif.IFDID
+		tag uint16
+	}{
+		{exif.IFD0, tagDateTime},
+		{exif.ExifIFD, tagDateTimeOriginal},
+		{exif.ExifIFD, tagDateTimeDigitized},
+	} {
+		if e, ok := d.Find(f.id, f.tag); ok && !bytes.Equal(bytes.TrimRight(e.Value, "\x00"), want) {
+			return false
+		}
+	}
+	return true
+}
+
+// isEXIFDate reports whether v has the shape "YYYY:MM:DD HH:MM:SS". Spaces may
+// stand for digits: EXIF writes an unknown date that way.
+func isEXIFDate(v []byte) bool {
+	for i, c := range v {
+		switch i {
+		case 4, 7, 13, 16:
+			if c != ':' {
+				return false
+			}
+		case 10:
+			if c != ' ' {
+				return false
+			}
+		default:
+			if c != ' ' && (c < '0' || c > '9') {
+				return false
+			}
+		}
+	}
+	return len(v) == len(exifDateTimeLayout)
+}
+
+// noGPSIFD0Remove lists what the rebuild drops from IFD0: the GPS pointer, and
+// pointers Build cannot rewrite.
 var noGPSIFD0Remove = map[uint16]bool{
 	0x8825: true, // GPSIFD pointer — drops all GPS data
 	0xA005: true, // Interoperability IFD — pointer cannot be safely rewritten
 	0x014A: true, // SubIFDs — same
 }
 
-func processNoGPSEXIF(data []byte, exifTime *time.Time) ([]byte, error) {
+func rebuildNoGPSEXIF(data []byte, exifTime *time.Time) ([]byte, error) {
 	d, err := exif.Parse(data)
 	if err != nil {
 		return nil, err

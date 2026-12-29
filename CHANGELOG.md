@@ -11,7 +11,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Linux, `--time` now prints a one-time note to stderr: the inode change
   time (`ctime`) cannot be set from userspace and will show when lapis ran.
 
+### Fixed
+- **`no-gps` no longer damages camera metadata or drops the thumbnail.** It
+  rebuilt the EXIF block of every photo, with GPS or without, which broke the
+  offsets in many MakerNotes (on a Sony photo 121 of 239 tags were lost or
+  changed, on an Olympus 54 of 109) and always removed the embedded thumbnail. It
+  now removes the GPS data in place. Only when that can't remove all of it does it
+  rebuild as before. Checked with ExifTool on 14 photos from seven camera makers: no
+  GPS left, nothing else lost.
+- `no-gps --time` also rewrites the date stored with the thumbnail, now that the
+  thumbnail is kept.
+
 ### Changed
+- exifscalpel updated from v0.2.0 to v0.5.0.
 - Project moved to GitHub: the module path is now `github.com/elkarrde/lapis`
   (was `codeberg.org/elkarrde/lapis`). The `exifscalpel` dependency stays on
   Codeberg at `codeberg.org/elkarrde/exifscalpel`.

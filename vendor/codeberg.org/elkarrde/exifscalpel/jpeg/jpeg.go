@@ -109,10 +109,24 @@ func Parse(r io.Reader) (segs []Segment, tail []byte, err error) {
 	return segs, nil, nil
 }
 
+// MaxSegmentData is the largest payload a marker segment can carry: its
+// two-byte length field counts itself, so 0xFFFF - 2.
+const MaxSegmentData = 0xFFFF - 2
+
 // Write emits a JPEG to w: the SOI marker, each segment (marker, recomputed
 // two-byte length, payload), then the raw tail (compressed image data + EOI)
 // exactly as returned by Parse.
+//
+// It returns an error, before writing anything, if a segment's payload exceeds
+// MaxSegmentData: its length cannot be encoded, and writing it anyway would
+// produce a corrupt JPEG.
 func Write(w io.Writer, segs []Segment, tail []byte) error {
+	for i, s := range segs {
+		if len(s.Data) > MaxSegmentData {
+			return fmt.Errorf("segment %d (marker 0x%02X): %d bytes exceeds the %d-byte segment limit",
+				i, s.Marker, len(s.Data), MaxSegmentData)
+		}
+	}
 	if _, err := w.Write([]byte{0xFF, 0xD8}); err != nil {
 		return err
 	}

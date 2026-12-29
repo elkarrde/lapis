@@ -41,7 +41,7 @@ cmd/indigo/main.go      ← placeholder only, prints "not yet implemented"
 internal/strip/         ← JPEG stripping policy (segment/EXIF engine lives in exifscalpel)
   strip.go              ← public Strip() API, level dispatch, per-level segment policy
                           (incl. no-gps IPTC/XMP location stripping via exifscalpel/iptc + xmp.CleanLocation)
-  exif.go               ← per-level EXIF filtering (parse via exifscalpel/exif, drop tags, rebuild)
+  exif.go               ← per-level EXIF filtering (no-camera: drop tags, rebuild; no-gps: in place)
 internal/rename/        ← filename scrambling (scramble, uuid)
 internal/timestamp/     ← filesystem timestamp editing
 ```
@@ -62,7 +62,7 @@ All metadata work operates directly on the binary JPEG segment structure — no 
 
 | Level | Constant | Action |
 |-------|----------|--------|
-| `no-gps` | `LevelNoGPS` | Parse APP1, remove GPS IFD pointer (0x8825) from IFD0. Strip IPTC location datasets from APP13 (via `exifscalpel/iptc`) and blank location/GPS fields in XMP (via `xmp.CleanLocation`); XMP is kept, only its location values are cleared. |
+| `no-gps` | `LevelNoGPS` | Remove the GPS IFD from APP1 in place (`exif.DetachIFD`), so MakerNotes and the thumbnail survive; rebuild only when that can't remove all of it. Strip IPTC location datasets from APP13 (via `exifscalpel/iptc`) and blank location/GPS fields in XMP (via `xmp.CleanLocation`); XMP is kept, only its location values are cleared. |
 | `no-camera` | `LevelNoCamera` | Excise APP13 entirely. Rebuild APP1 keeping only shooting data tags. Remove all XMP APP1 segments. IFD1 (thumbnail) is never emitted. |
 | `clean` | `LevelClean` | Drop all non-structural segments: keep only APP0 (`0xFFE0`), SOF (`0xFFC0`–`0xFFCF`, excluding `0xFFC4`/`0xFFC8`), DHT (`0xFFC4`), DQT (`0xFFDB`), DRI (`0xFFDD`), SOS/SOI/EOI/RST. Everything else — APP1–APP15, COM (`0xFFFE`), vendor segments — is excised. Print steganography warning to stderr. |
 | `reencoded` | `LevelReencoded` | **Planned, not yet implemented.** Intended to do everything `clean` does plus rework pixel data to defeat pixel-level fingerprints (future `goindigo`). Today `Strip` returns `ErrReencodeNotImplemented` and the CLI exits non-zero before touching any file. Selectable via `--level reencoded` or the `--reencode` shorthand. |
@@ -80,11 +80,11 @@ WARNING: Pixel-level steganographic fingerprints are not addressed by --level cl
 
 ### EXIF IFD parser and serializer (`internal/strip/exif.go`)
 
-`parseEXIF` reads all IFD entries and resolves their values from TIFF data offsets into `[]byte`. Sub-IFDs (Exif, GPS) are followed and stored separately. IFD1 (thumbnail) is intentionally skipped at all levels — its entries reference raw thumbnail bytes by offset that cannot be safely relocated without specialized handling.
+`parseEXIF` reads all IFD entries and resolves their values from TIFF data offsets into `[]byte`. Sub-IFDs (Exif, GPS) are followed and stored separately. IFD1 (thumbnail) is not parsed, so every rebuild drops it — its entries reference raw thumbnail bytes by offset that cannot be safely relocated without specialized handling.
 
 `buildEXIF` serializes IFD0 + optional Exif sub-IFD + optional GPS sub-IFD with freshly computed offsets. Layout: TIFF header | IFD0 | ExifSub | GPSSub | external value data. Sub-IFD pointer entries (0x8769, 0x8825) in IFD0 must be present as placeholder entries; `buildEXIF` patches their values.
 
-Tags 0xA005 (Interoperability IFD) and 0x014A (SubIFDs) are stripped at no-gps level because their values are TIFF offsets that cannot be rewritten safely during rebuild.
+**`no-gps` edits in place** (`noGPSInPlace`), because a rebuild moves the data MakerNotes point at. It falls back to the rebuild (`rebuildNoGPSEXIF`) when `DetachIFD` refuses, when a GPS pointer is left anywhere in the payload (`hasGPSPointer`: IFD1, a thumbnail's own EXIF), or when `--time` couldn't rewrite every date. Removing the location always wins over keeping MakerNotes and the thumbnail. The rebuild also strips tags 0xA005 (Interoperability IFD) and 0x014A (SubIFDs) from IFD0, because their values are TIFF offsets it cannot rewrite.
 
 ### Output behaviour
 
@@ -145,6 +145,7 @@ Required strip test cases (all passing):
 - Non-JPEG file → graceful error, no output written
 - JPEG with no metadata → passes through without corruption
 - JPEG with IFD1 thumbnail → thumbnail absent after `no-camera`
+- `no-gps` on a camera-shaped EXIF (`cameraEXIF`) → MakerNote offset and thumbnail survive, no GPS left; falls back to a rebuild when GPS remains elsewhere
 - `reencoded` level → `Strip` returns `ErrReencodeNotImplemented`, no output written
 
 ## v1 scope boundary
