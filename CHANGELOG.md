@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through untouched, names and location included.
 - `no-gps` removes the location from EXIF and XMP stored inside a Photoshop block,
   and from XMP, IPTC and Photoshop data stored inside the EXIF block.
+- **`no-gps` blanks more locations in XMP:** all GPS fields, the destination's
+  position included; the ones DJI drones write (`drone-dji:GpsLatitude`); place names
+  stored per language.
 - **`no-gps --time` also rewrites the dates in XMP and IPTC**, edit history included.
   They kept the real date. A date inside a longer text (a title, say) stays, and so
   do dates in the camera maker's own data (MakerNotes).
@@ -42,7 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   thumbnail is kept.
 
 ### Changed
-- exifscalpel updated from v0.2.0 to v0.5.0.
+- exifscalpel updated from v0.2.0 to v0.6.1.
 - Project moved to GitHub: the module path is now `github.com/elkarrde/lapis`
   (was `codeberg.org/elkarrde/lapis`). The `exifscalpel` dependency stays on
   Codeberg at `codeberg.org/elkarrde/exifscalpel`.

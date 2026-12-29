@@ -754,6 +754,24 @@ func TestNoGPS_PhotoshopEXIFAndXMP(t *testing.T) {
 	})
 }
 
+// The library decides which XMP fields are a location; this guards the version used.
+func TestNoGPS_XMPDroneAndLanguageAlternative(t *testing.T) {
+	const xml = `<a drone-dji:GpsLatitude="45.8" exif:GPSDestLatitude="45,48N" drone-dji:GimbalYaw="10"/>` +
+		`<Iptc4xmpExt:LocationName><rdf:Alt><rdf:li xml:lang="hr">Zagreb</rdf:li></rdf:Alt></Iptc4xmpExt:LocationName>`
+	var b jpegBuilder
+	b.add(0xE1, []byte(xmpSig+xml))
+	b.add(0xC0, sof0())
+	out := stripTo(t, b.bytes(), LevelNoGPS)
+	for _, leak := range []string{"45.8", "45,48N", "Zagreb"} {
+		if bytes.Contains(out, []byte(leak)) {
+			t.Errorf("%q left in the XMP", leak)
+		}
+	}
+	if !bytes.Contains(out, []byte(`GimbalYaw="10"`)) {
+		t.Error("a field that is no location was changed")
+	}
+}
+
 func TestXMPWithNonstandardHeader(t *testing.T) {
 	const xml = `<rdf:RDF photoshop:City="Berlin" photoshop:Credit="Jane"/>`
 	const blanked = `<rdf:RDF photoshop:City="" photoshop:Credit="Jane"/>      `

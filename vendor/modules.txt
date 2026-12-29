@@ -1,4 +1,4 @@
-# codeberg.org/elkarrde/exifscalpel v0.5.0
+# codeberg.org/elkarrde/exifscalpel v0.6.1
 ## explicit; go 1.22
 codeberg.org/elkarrde/exifscalpel/exif
 codeberg.org/elkarrde/exifscalpel/iptc

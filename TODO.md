@@ -18,7 +18,7 @@ Already on `main` since v0.2.0:
 - Module path moved to `github.com/elkarrde/lapis` (`9a9d067`)
 - Linux `ctime` note when `--time` is used (`54c25e4`)
 - `no-gps` edits EXIF in place: MakerNotes and the thumbnail survive
-- exifscalpel v0.5.0 re-vendored (`jpeg.Write` no longer wraps an oversized segment)
+- exifscalpel v0.6.1 re-vendored (`jpeg.Write` no longer wraps an oversized segment)
 
 Work:
 - [ ] **Opaque tail (the priority — a privacy gap, not a feature).** exifscalpel's
@@ -54,9 +54,8 @@ Work:
       Sony corpus photos: `Pentax:Date`, `Sony:SonyDateTime`). Rewriting it takes
       knowledge of each maker's format; `no-camera` drops MakerNotes. At least say so in
       the README (done).
-- [ ] Two XMP locations survive `no-gps` because `xmp.CleanLocation` misses them:
-      `exif:GPSDest*`, and `Iptc4xmpExt:LocationName` in its per-language form. Fix in
-      exifscalpel, release it, re-vendor.
+- [x] `no-gps` left some XMP locations (`exif:GPSDest*`, DJI drones, per-language names):
+      fixed in exifscalpel v0.6.1.
 - [ ] Release builds: add macOS (`darwin/amd64`, `darwin/arm64`) and `linux/arm64`
       beside Linux amd64 and Windows (all plain cross-compiles). macOS binaries are
       unsigned: say in the README how to get past Gatekeeper (`xattr -d com.apple.quarantine`).
