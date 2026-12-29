@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"time"
 
 	"codeberg.org/elkarrde/exifscalpel/jpeg"
 )
@@ -36,10 +37,10 @@ func extendedGUID(xml []byte) string {
 	return fmt.Sprintf("%X", md5.Sum(xml))
 }
 
-// cleanExtendedXMP blanks location values in the extended XMP among segs, and
+// cleanExtendedXMP does what cleanXMP does for the extended XMP among segs, and
 // updates the GUIDs to match. No segment changes length. It returns ErrUnreadable
 // when a document isn't complete.
-func cleanExtendedXMP(segs []jpeg.Segment) error {
+func cleanExtendedXMP(segs []jpeg.Segment, exifTime *time.Time) error {
 	docs := make(map[string][]int) // GUID → indexes into segs
 	for i, s := range segs {
 		if !isExtendedXMP(s) {
@@ -52,14 +53,14 @@ func cleanExtendedXMP(segs []jpeg.Segment) error {
 		docs[guid] = append(docs[guid], i)
 	}
 	for guid, chunks := range docs {
-		if err := cleanExtendedDoc(segs, guid, chunks); err != nil {
+		if err := cleanExtendedDoc(segs, guid, chunks, exifTime); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func cleanExtendedDoc(segs []jpeg.Segment, guid string, chunks []int) error {
+func cleanExtendedDoc(segs []jpeg.Segment, guid string, chunks []int, exifTime *time.Time) error {
 	size := func(i int) uint32 { return binary.BigEndian.Uint32(segs[i].Data[extendedXMPSizeAt:]) }
 	offset := func(i int) uint32 { return binary.BigEndian.Uint32(segs[i].Data[extendedXMPSizeAt+4:]) }
 	sort.Slice(chunks, func(a, b int) bool { return offset(chunks[a]) < offset(chunks[b]) })
@@ -75,7 +76,7 @@ func cleanExtendedDoc(segs []jpeg.Segment, guid string, chunks []int) error {
 		return fmt.Errorf("the extended XMP %w: %w", ErrUnreadable, errIncomplete)
 	}
 
-	xml, changed, err := blankXMPLocation(doc)
+	xml, changed, err := cleanXMP(doc, exifTime)
 	if err != nil {
 		return err
 	}

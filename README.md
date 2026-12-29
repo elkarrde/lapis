@@ -97,6 +97,8 @@ lapis --level no-camera --recursive ./archive
 
 `--time now` — Set to current time.
 
+At `no-gps`, which keeps XMP and IPTC, the dates in those are rewritten too. The camera maker's own data (MakerNotes) can still hold the real date: some Pentax and Sony cameras write it there. If the date matters, use `no-camera` or `clean`, which drop that data.
+
 **Note on Linux:** `ctime` (inode change time) cannot be set from userspace and will reflect the time of processing. This is documented in tool output and is a kernel limitation, not a bug.
 
 ---

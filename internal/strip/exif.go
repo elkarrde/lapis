@@ -118,6 +118,10 @@ func processNoCameraEXIF(data []byte, exifTime *time.Time) ([]byte, error) {
 // place when it can, and otherwise rebuilds the block: that can damage MakerNotes
 // and drops the thumbnail, but no-gps must never leave the location in.
 func processNoGPSEXIF(data []byte, exifTime *time.Time) ([]byte, error) {
+	data, err := cleanEmbedded(data, exifTime)
+	if err != nil {
+		return nil, err
+	}
 	if out, ok := noGPSInPlace(data, exifTime); ok {
 		return out, nil
 	}

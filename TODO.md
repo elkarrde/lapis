@@ -40,9 +40,7 @@ Work:
   - [ ] Tests with synthetic fixtures (`jpegBuilder` + trailer, + between-scan COM/APP1);
         then verify the built binary against the real samples.
   - [ ] Document the behaviour in README / CLAUDE.md level table; changelog entry.
-- [ ] `--time` leaves dates in XMP (`xmp:CreateDate`, `photoshop:DateCreated`) and IPTC
-      (2:55, 2:60, 2:62, 2:63) as they were at `no-gps`, so the real date can still be
-      read (seen 2026-12-29 on a Lightroom-edited Sony photo). Rewrite or blank them.
+- [x] `--time` left the dates in XMP and IPTC as they were at `no-gps`.
 - [x] `no-gps` kept an EXIF segment it can't parse, GPS and all, and reported success.
       Now fails the file (`ErrUnreadable`). EXIF with a nonstandard header also
       passed through, at `no-camera` too; now recognised (`holdsEXIF`).
@@ -51,9 +49,14 @@ Work:
       and `no-camera`.
 - [x] XMP with a nonstandard header passed through `no-camera` and `no-gps`.
 - [x] `no-gps` left a location in EXIF or XMP stored inside a Photoshop APP13.
-- [ ] `no-gps` leaves a location in XMP or IPTC stored inside the EXIF block (IFD0 tags
-      0x02BC and 0x83BB, usual in TIFF, rare in JPEG), readable by ExifTool. Reproduced
-      on synthetic files. `no-camera` drops both.
+- [x] `no-gps` left a location in XMP or IPTC stored inside the EXIF block.
+- [ ] `--time` at `no-gps` leaves the capture date in MakerNotes (seen on the Pentax and
+      Sony corpus photos: `Pentax:Date`, `Sony:SonyDateTime`). Rewriting it takes
+      knowledge of each maker's format; `no-camera` drops MakerNotes. At least say so in
+      the README (done).
+- [ ] Two XMP locations survive `no-gps` because `xmp.CleanLocation` misses them:
+      `exif:GPSDest*`, and `Iptc4xmpExt:LocationName` in its per-language form. Fix in
+      exifscalpel, release it, re-vendor.
 - [ ] Release builds: add macOS (`darwin/amd64`, `darwin/arm64`) and `linux/arm64`
       beside Linux amd64 and Windows (all plain cross-compiles). macOS binaries are
       unsigned: say in the README how to get past Gatekeeper (`xattr -d com.apple.quarantine`).

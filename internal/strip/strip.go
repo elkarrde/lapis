@@ -35,8 +35,8 @@ var ErrReencodeNotImplemented = errors.New("reencoded level not yet implemented:
 
 // ErrUnreadable is returned (wrapped) at the no-gps level for a photo with EXIF,
 // IPTC or extended XMP that can't be parsed: a location in it can't be found, let
-// alone removed.
-var ErrUnreadable = errors.New("cannot be read, so a location in it cannot be removed (levels no-camera and clean drop such data whole)")
+// alone removed, and neither can a date that should be rewritten.
+var ErrUnreadable = errors.New("cannot be read, so a location or date in it could remain (levels no-camera and clean drop such data whole)")
 
 const cleanWarning = `WARNING: Pixel-level steganographic fingerprints are not addressed by --level clean.
          Camera manufacturers (Canon, Nikon, Fuji) may embed invisible identifying
@@ -63,7 +63,8 @@ func ParseLevel(s string) (Level, error) {
 //
 // If exifTime is non-nil, any EXIF DateTime field that survives the level's
 // filtering is rewritten to that time (DateTimeOriginal at no-camera; also
-// DateTime and DateTimeDigitized at no-gps). It is the caller's job to pass the
+// DateTime and DateTimeDigitized at no-gps), and at no-gps so are the dates in XMP
+// and IPTC. Dates in MakerNotes stay. It is the caller's job to pass the
 // same value it applies to the filesystem timestamp. Pass nil to leave EXIF
 // times untouched.
 //
@@ -139,11 +140,11 @@ func processSegments(segs []jpeg.Segment, level Level, exifTime *time.Time) ([]j
 				if err != nil {
 					// Fail the file: keeping the segment could leave the location
 					// in, and dropping it would lose what no-gps promises to keep.
-					return nil, fmt.Errorf("the EXIF data %w: %w", ErrUnreadable, err)
+					return nil, unreadable("the EXIF data", err)
 				}
 				out = append(out, jpeg.Segment{Marker: 0xE1, Data: newData})
 			case holdsXMP(s): // XMP APP1 — blank location values, keep the rest
-				newData, _, err := blankXMPLocation(s.Data)
+				newData, _, err := cleanXMP(s.Data, exifTime)
 				if err != nil {
 					return nil, err
 				}
@@ -159,7 +160,7 @@ func processSegments(segs []jpeg.Segment, level Level, exifTime *time.Time) ([]j
 				out = append(out, s)
 			}
 		}
-		if err := cleanExtendedXMP(out); err != nil {
+		if err := cleanExtendedXMP(out, exifTime); err != nil {
 			return nil, err
 		}
 	}
@@ -206,10 +207,11 @@ func photoshopRun(segs []jpeg.Segment) int {
 
 // appendNoGPSPhotoshop strips the location from run, a run of Photoshop APP13
 // segments or a single other APP13, and appends the result to out: IPTC location
-// datasets, and the location in EXIF and XMP stored as Photoshop resources. Without
-// location data the segments pass through unchanged; if stripping leaves no
-// resource blocks, they are dropped. It returns ErrUnreadable for data that can't
-// be parsed but may hold a location.
+// datasets, and the location in EXIF and XMP stored as Photoshop resources. It also
+// rewrites the dates in all of those if exifTime isn't nil. Segments with nothing to
+// change pass through as they are; if stripping leaves no resource blocks, they are
+// dropped. It returns ErrUnreadable for data that can't be parsed but may hold a
+// location, or a date to rewrite.
 func appendNoGPSPhotoshop(out, run []jpeg.Segment, exifTime *time.Time) ([]jpeg.Segment, error) {
 	payload := bytes.Clone(run[0].Data)
 	for _, s := range run[1:] {
@@ -218,8 +220,8 @@ func appendNoGPSPhotoshop(out, run []jpeg.Segment, exifTime *time.Time) ([]jpeg.
 
 	d, err := iptc.Parse(payload)
 	if err != nil {
-		if mayHoldLocation(payload) {
-			return nil, fmt.Errorf("the Photoshop/IPTC data %w: %w", ErrUnreadable, err)
+		if mayHold(payload, exifTime) {
+			return nil, unreadable("the Photoshop/IPTC data", err)
 		}
 		return append(out, run...), nil
 	}
@@ -253,15 +255,19 @@ func appendNoGPSPhotoshop(out, run []jpeg.Segment, exifTime *time.Time) ([]jpeg.
 	return out, nil
 }
 
-// mayHoldLocation reports whether b, Photoshop data that can't be parsed, has the
-// start of an IPTC location dataset, a GPS IFD pointer or an XMP location anywhere.
-func mayHoldLocation(b []byte) bool {
+// mayHold reports whether b, Photoshop or IPTC data that can't be parsed, has the
+// start of an IPTC location dataset, a GPS IFD pointer or an XMP location anywhere,
+// or, if exifTime isn't nil, a date.
+func mayHold(b []byte, exifTime *time.Time) bool {
+	if exifTime != nil && mayHoldDate(b) {
+		return true
+	}
 	for _, ds := range noGPSLocationDatasets {
 		if bytes.Contains(b, []byte{0x1C, ds.record, ds.number}) {
 			return true
 		}
 	}
-	_, xmpLocation, err := blankXMPLocation(b)
+	_, xmpLocation, err := cleanXMP(b, nil)
 	return xmpLocation || err != nil || hasGPSPointer(b)
 }
 
@@ -285,15 +291,19 @@ func holdsXMP(s jpeg.Segment) bool {
 	return false
 }
 
-// blankXMPLocation blanks the location and GPS values in XMP, keeping its length.
-// The XMP may have any header or none.
-func blankXMPLocation(data []byte) (out []byte, changed bool, err error) {
+// cleanXMP blanks the location and GPS values in XMP, and rewrites its dates if
+// exifTime isn't nil. The length stays the same. The XMP may have any header or none.
+func cleanXMP(data []byte, exifTime *time.Time) (out []byte, changed bool, err error) {
 	// CleanLocation insists on the standard header, but only edits what follows.
-	out, changed, err = xmp.CleanLocation(append([]byte(xmpSig), data...))
+	out, _, err = xmp.CleanLocation(append([]byte(xmpSig), data...))
 	if err != nil {
 		return nil, false, fmt.Errorf("blanking the location in XMP: %w", err)
 	}
-	return out[len(xmpSig):], changed, nil
+	out = out[len(xmpSig):]
+	if exifTime != nil {
+		setXMPDates(out, *exifTime)
+	}
+	return out, !bytes.Equal(out, data), nil
 }
 
 // isStructuralClean reports whether a segment marker must survive the clean

@@ -80,7 +80,7 @@ WARNING: Pixel-level steganographic fingerprints are not addressed by --level cl
 
 ### EXIF IFD parser and serializer (`internal/strip/exif.go`)
 
-Find EXIF segments with `holdsEXIF` (`strip.go`), not `jpeg.IsEXIF`, and XMP with `holdsXMP`, not `jpeg.IsXMP`: other software reads both with a nonstandard header, so they must not pass through as an unknown APP1. EXIF and XMP can also sit inside APP13 as Photoshop resources (`photoshop.go`).
+Find EXIF segments with `holdsEXIF` (`strip.go`), not `jpeg.IsEXIF`, and XMP with `holdsXMP`, not `jpeg.IsXMP`: other software reads both with a nonstandard header, so they must not pass through as an unknown APP1. EXIF and XMP can also sit inside APP13 as Photoshop resources (`photoshop.go`), and XMP, IPTC and Photoshop data inside EXIF (`embedded.go`).
 
 `parseEXIF` reads all IFD entries and resolves their values from TIFF data offsets into `[]byte`. Sub-IFDs (Exif, GPS) are followed and stored separately. IFD1 (thumbnail) is not parsed, so every rebuild drops it — its entries reference raw thumbnail bytes by offset that cannot be safely relocated without specialized handling.
 
@@ -110,7 +110,7 @@ The `--time` flag takes a value: `random`, `shift`, or `now`.
 - `shift`: one random offset per batch (±365 days) stored in `Options.Shift *time.Duration`, reused across all files to preserve relative ordering
 - `now`: `time.Now()`
 
-The chosen time is applied to **both** the filesystem (`os.Chtimes`) and any surviving EXIF DateTime field. The CLI picks the time once (`timestamp.Pick`) before stripping and passes it to `Strip` as `exifTime *time.Time`; `setEXIFDateTimes` (in `internal/strip/exif.go`) overwrites only the DateTime fields the level kept — DateTime (`0x0132`), DateTimeOriginal (`0x9003`), DateTimeDigitized (`0x9004`) — and never adds one the source lacked or a level just stripped (so at `no-camera` only DateTimeOriginal is rewritten; at `clean` there is no EXIF to touch). The format is EXIF's ASCII `YYYY:MM:DD HH:MM:SS` + NUL.
+The chosen time is applied to **both** the filesystem (`os.Chtimes`) and any surviving EXIF DateTime field. The CLI picks the time once (`timestamp.Pick`) before stripping and passes it to `Strip` as `exifTime *time.Time`; `setEXIFDateTimes` (in `internal/strip/exif.go`) overwrites only the DateTime fields the level kept — DateTime (`0x0132`), DateTimeOriginal (`0x9003`), DateTimeDigitized (`0x9004`) — and never adds one the source lacked or a level just stripped (so at `no-camera` only DateTimeOriginal is rewritten; at `clean` there is no EXIF to touch). The format is EXIF's ASCII `YYYY:MM:DD HH:MM:SS` + NUL. At `no-gps`, `dates.go` does the same for XMP (any value that is a date as a whole) and IPTC (all date and time datasets), changing digits only; dates in MakerNotes stay.
 
 Windows creation time is set via `syscall.CreateFile` + `SetFileTime` behind `//go:build windows` (`creationtime_windows.go`); `creationtime_other.go` (`//go:build !windows`) is a no-op so `Apply` is one cross-platform call. On Linux, where ctime cannot be set, the CLI prints a one-time note to stderr when `--time` is used (`ctimeNote` in `cmd/lapis/main.go`). Standard `syscall` only — no run-time dependency. Verify the Windows path compiles with `GOOS=windows go build ./...` / `go vet`.
 
@@ -151,6 +151,7 @@ Required strip test cases (all passing):
 - EXIF that can't be parsed (`damagedEXIF`) → `ErrUnreadable` and no output at `no-gps`; dropped at `no-camera`
 - IPTC split over segments, and extended XMP in chunks → location gone, the rest kept, checksums updated; incomplete or damaged → `ErrUnreadable`
 - XMP with a nonstandard header, and EXIF/XMP inside a Photoshop block → location gone at `no-gps`; dropped at `no-camera`
+- XMP/IPTC/Photoshop data inside EXIF → location gone, nothing moved; `--time` → dates in XMP and IPTC rewritten everywhere they can sit
 - `reencoded` level → `Strip` returns `ErrReencodeNotImplemented`, no output written
 
 ## v1 scope boundary

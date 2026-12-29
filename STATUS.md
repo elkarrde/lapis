@@ -9,7 +9,7 @@
 | Build | passing (`GOPROXY=off go build ./...`; Windows cross-compile OK) |
 | Tests | passing (`cmd/lapis`, `internal/strip`, `internal/rename`, `internal/timestamp`) |
 | Deployed | v0.2.0 published on [GitHub Releases](https://github.com/elkarrde/lapis/releases/tag/v0.2.0) (originally on Codeberg) (2026-07-02) with `lapis-0.2.0` (Linux) and `lapis-0.2.0.exe` (Windows) attached; v0.1.0 likewise (2026-05-22) |
-| Next | v0.3.0 (opaque-tail fix, macOS + linux-arm64; the no-gps in-place, unreadable-metadata, split-IPTC, extended-XMP, nonstandard-XMP and Photoshop-resource fixes and exifscalpel v0.5.0 are on `main` since 2026-12-29), then v0.4.0 Windows right-click app on winkit — planned 2026-12-06; see `TODO.md` |
+| Next | v0.3.0 (opaque-tail fix, macOS + linux-arm64; the no-gps in-place, unreadable-metadata, split-IPTC, extended-XMP, nonstandard-XMP and embedded-metadata fixes, and `--time` for XMP/IPTC, and exifscalpel v0.5.0 are on `main` since 2026-12-29), then v0.4.0 Windows right-click app on winkit — planned 2026-12-06; see `TODO.md` |
 | Blocker | none for v0.3.0 (needs real phone sample files). v0.4.0 waits for winkit v0.1.0. Site live at <https://iso3200.org/lapis/> (2026-09-22), linking to the GitHub releases |
 
 ## Notes

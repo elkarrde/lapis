@@ -23,7 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now blanks the location in it, and `no-camera` removes it. Both left it in the file.
 - **`no-gps` and `no-camera` recognise XMP with a nonstandard header.** Both passed it
   through untouched, names and location included.
-- `no-gps` removes the location from EXIF and XMP stored inside a Photoshop block.
+- `no-gps` removes the location from EXIF and XMP stored inside a Photoshop block,
+  and from XMP, IPTC and Photoshop data stored inside the EXIF block.
+- **`no-gps --time` also rewrites the dates in XMP and IPTC**, edit history included.
+  They kept the real date. A date inside a longer text (a title, say) stays, and so
+  do dates in the camera maker's own data (MakerNotes).
 - **`no-gps` and `no-camera` recognise EXIF with a nonstandard header** (such as a
   stray byte in front). Both levels passed it through untouched, although ExifTool
   can read the GPS position in it.

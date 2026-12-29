@@ -9,18 +9,19 @@ package strip
 import (
 	"bytes"
 	"encoding/binary"
-	"fmt"
+	"errors"
 	"time"
 )
 
 // Photoshop resources that hold a copy of other metadata.
 const (
+	resIPTC  = 0x0404 // IPTC-IIM datasets
 	resEXIF  = 0x0422 // a TIFF block, as in APP1 but without "Exif\0\0"
 	resEXIF3 = 0x0423 // "EXIF data 3" in Adobe's list; the format isn't documented
 	resXMP   = 0x0424 // an XMP packet
 )
 
-// cleanPhotoshopResources removes the location from EXIF and XMP stored as
+// cleanPhotoshopResources removes the location from IPTC, EXIF and XMP stored as
 // resources in payload, an APP13 payload that iptc.Parse accepts. Every other
 // resource is copied as it is. exifTime works as in Strip.
 func cleanPhotoshopResources(payload []byte, exifTime *time.Time) ([]byte, error) {
@@ -38,10 +39,13 @@ func cleanPhotoshopResources(payload []byte, exifTime *time.Time) ([]byte, error
 
 		var err error
 		switch binary.BigEndian.Uint16(header[4:]) {
+		case resIPTC:
+			data = bytes.Clone(data)
+			err = cleanIIM(data, exifTime)
 		case resEXIF, resEXIF3:
 			data, err = cleanEXIFResource(data, exifTime)
 		case resXMP:
-			data, _, err = blankXMPLocation(data)
+			data, _, err = cleanXMP(data, exifTime)
 		}
 		if err != nil {
 			return nil, err
@@ -61,8 +65,8 @@ func cleanEXIFResource(data []byte, exifTime *time.Time) ([]byte, error) {
 	const sig = "Exif\x00\x00"
 	out, err := processNoGPSEXIF(append([]byte(sig), data...), exifTime)
 	if err != nil {
-		if hasGPSPointer(data) {
-			return nil, fmt.Errorf("the EXIF data in the Photoshop block %w: %w", ErrUnreadable, err)
+		if errors.Is(err, ErrUnreadable) || mayHold(data, exifTime) {
+			return nil, unreadable("the EXIF data in the Photoshop block", err)
 		}
 		return data, nil
 	}
