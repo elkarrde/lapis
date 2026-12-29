@@ -33,9 +33,10 @@ const (
 // Pixel-level rework is planned future work (goindigo) and is not yet available.
 var ErrReencodeNotImplemented = errors.New("reencoded level not yet implemented: pixel rework is planned (goindigo)")
 
-// ErrUnreadableEXIF is returned (wrapped) at the no-gps level for a photo whose
-// EXIF can't be parsed: a GPS position in it can't be found, let alone removed.
-var ErrUnreadableEXIF = errors.New("cannot read the EXIF data, so cannot remove a GPS position from it (levels no-camera and clean drop such data whole)")
+// ErrUnreadable is returned (wrapped) at the no-gps level for a photo with EXIF,
+// IPTC or extended XMP that can't be parsed: a location in it can't be found, let
+// alone removed.
+var ErrUnreadable = errors.New("cannot be read, so a location in it cannot be removed (levels no-camera and clean drop such data whole)")
 
 const cleanWarning = `WARNING: Pixel-level steganographic fingerprints are not addressed by --level clean.
          Camera manufacturers (Canon, Nikon, Fuji) may embed invisible identifying
@@ -117,7 +118,7 @@ func processSegments(segs []jpeg.Segment, level Level, exifTime *time.Time) ([]j
 		for _, s := range segs {
 			switch {
 			case s.Marker == 0xED: // APP13 / IPTC — excise entirely
-			case jpeg.IsXMP(s): // XMP APP1 — excise
+			case jpeg.IsXMP(s), isExtendedXMP(s): // XMP APP1 — excise
 			case holdsEXIF(s):
 				newData, err := processNoCameraEXIF(s.Data, exifTime)
 				if err == nil {
@@ -130,23 +131,32 @@ func processSegments(segs []jpeg.Segment, level Level, exifTime *time.Time) ([]j
 		}
 
 	case LevelNoGPS:
-		for _, s := range segs {
+		for i := 0; i < len(segs); i++ {
+			s := segs[i]
 			switch {
 			case holdsEXIF(s):
 				newData, err := processNoGPSEXIF(s.Data, exifTime)
 				if err != nil {
 					// Fail the file: keeping the segment could leave the location
 					// in, and dropping it would lose what no-gps promises to keep.
-					return nil, fmt.Errorf("%w: %w", ErrUnreadableEXIF, err)
+					return nil, fmt.Errorf("the EXIF data %w: %w", ErrUnreadable, err)
 				}
 				out = append(out, jpeg.Segment{Marker: 0xE1, Data: newData})
 			case jpeg.IsXMP(s): // XMP APP1 — blank location values, keep the rest
 				out = appendNoGPSXMP(out, s)
 			case s.Marker == 0xED: // APP13 / IPTC — strip location datasets only
-				out = appendNoGPSIPTC(out, s)
+				n := max(1, photoshopRun(segs[i:]))
+				var err error
+				if out, err = appendNoGPSIPTC(out, segs[i:i+n]); err != nil {
+					return nil, err
+				}
+				i += n - 1
 			default:
 				out = append(out, s)
 			}
+		}
+		if err := cleanExtendedXMP(out); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil
@@ -175,30 +185,70 @@ var noGPSLocationDatasets = []struct{ record, number uint8 }{
 	{2, 101}, // Country/Primary Location Name
 }
 
-// appendNoGPSIPTC strips the IPTC location datasets from an APP13 segment and
-// appends the result to out. A non-Photoshop or otherwise unparseable APP13 is
-// passed through unchanged (best-effort — never emit corrupt IPTC). If stripping
-// leaves the Photoshop resource set empty, the whole segment is dropped.
-func appendNoGPSIPTC(out []jpeg.Segment, s jpeg.Segment) []jpeg.Segment {
-	d, err := iptc.Parse(s.Data)
+// photoshopSig starts an APP13 segment that holds Photoshop resource blocks.
+const photoshopSig = "Photoshop 3.0\x00"
+
+// photoshopRun returns how many segments from the start of segs are Photoshop
+// APP13. Photoshop splits blocks too big for one segment over consecutive ones, so
+// a run has to be read as a whole.
+func photoshopRun(segs []jpeg.Segment) int {
+	n := 0
+	for n < len(segs) && segs[n].Marker == 0xED && bytes.HasPrefix(segs[n].Data, []byte(photoshopSig)) {
+		n++
+	}
+	return n
+}
+
+// appendNoGPSIPTC strips the IPTC location datasets from run, a run of Photoshop
+// APP13 segments or a single other APP13, and appends the result to out. Without
+// location data the segments pass through unchanged; if stripping leaves no
+// resource blocks, they are dropped. It returns ErrUnreadable for data that can't
+// be parsed but may hold a location.
+func appendNoGPSIPTC(out, run []jpeg.Segment) ([]jpeg.Segment, error) {
+	payload := bytes.Clone(run[0].Data)
+	for _, s := range run[1:] {
+		payload = append(payload, s.Data[len(photoshopSig):]...)
+	}
+
+	d, err := iptc.Parse(payload)
 	if err != nil {
-		return append(out, s) // not a Photoshop APP13 we understand; leave it
+		if mayHoldIPTCLocation(payload) {
+			return nil, fmt.Errorf("the IPTC data %w: %w", ErrUnreadable, err)
+		}
+		return append(out, run...), nil
 	}
 	removed := 0
 	for _, ds := range noGPSLocationDatasets {
 		removed += d.Remove(ds.record, ds.number)
 	}
 	if removed == 0 {
-		return append(out, s) // no location data present; keep original bytes
+		return append(out, run...), nil // keep the original bytes
 	}
 	if d.Empty() {
-		return out // all resource blocks gone; drop the segment entirely
+		return out, nil
 	}
 	newData, err := d.Build()
 	if err != nil {
-		return append(out, s) // best-effort: keep original on rebuild failure
+		return nil, fmt.Errorf("rebuilding the IPTC data: %w", err)
 	}
-	return append(out, jpeg.Segment{Marker: 0xED, Data: newData})
+	const room = jpeg.MaxSegmentData - len(photoshopSig)
+	for blocks := newData[len(photoshopSig):]; len(blocks) > 0; {
+		n := min(len(blocks), room)
+		out = append(out, jpeg.Segment{Marker: 0xED, Data: append([]byte(photoshopSig), blocks[:n]...)})
+		blocks = blocks[n:]
+	}
+	return out, nil
+}
+
+// mayHoldIPTCLocation reports whether the start of a location dataset is anywhere
+// in b. It looks at raw bytes, for data that can't be parsed.
+func mayHoldIPTCLocation(b []byte) bool {
+	for _, ds := range noGPSLocationDatasets {
+		if bytes.Contains(b, []byte{0x1C, ds.record, ds.number}) {
+			return true
+		}
+	}
+	return false
 }
 
 // appendNoGPSXMP strips location and GPS fields from an XMP APP1 segment and

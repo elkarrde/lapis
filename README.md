@@ -33,7 +33,7 @@ Sharing a photo without stripping this data can expose your location, your equip
 
 ## Stripping levels
 
-**`no-gps`** — Strip GPS and location data only. Keep everything else: camera model, lens, shooting data. If a photo's EXIF is too damaged to read, lapis reports an error and writes nothing, because the location could still be in it; `no-camera` and `clean` drop such EXIF instead.
+**`no-gps`** — Strip GPS and location data only. Keep everything else: camera model, lens, shooting data. If a photo's metadata is too damaged to read, lapis reports an error and writes nothing, because the location could still be in it; `no-camera` and `clean` drop such data instead.
 
 **`no-camera`** *(default)* — Strip GPS, device identifiers, serial numbers, owner/artist/copyright fields, software fingerprints, unique image IDs, embedded thumbnail, XMP and IPTC blocks. Keep shooting data: shutter speed, aperture, ISO, focal length, exposure compensation, capture time, dimensions, colour space.
 

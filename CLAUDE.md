@@ -62,8 +62,8 @@ All metadata work operates directly on the binary JPEG segment structure — no 
 
 | Level | Constant | Action |
 |-------|----------|--------|
-| `no-gps` | `LevelNoGPS` | Remove the GPS IFD from APP1 in place (`exif.DetachIFD`), so MakerNotes and the thumbnail survive; rebuild only when that can't remove all of it. Strip IPTC location datasets from APP13 (via `exifscalpel/iptc`) and blank location/GPS fields in XMP (via `xmp.CleanLocation`); XMP is kept, only its location values are cleared. EXIF that can't be parsed fails the file (`ErrUnreadableEXIF`), nothing written. |
-| `no-camera` | `LevelNoCamera` | Excise APP13 entirely. Rebuild APP1 keeping only shooting data tags. Remove all XMP APP1 segments. IFD1 (thumbnail) is never emitted. EXIF that can't be parsed is dropped. |
+| `no-gps` | `LevelNoGPS` | Remove the GPS IFD from APP1 in place (`exif.DetachIFD`), so MakerNotes and the thumbnail survive; rebuild only when that can't remove all of it. Strip IPTC location datasets from APP13 (via `exifscalpel/iptc`) and blank location/GPS fields in XMP (via `xmp.CleanLocation`); XMP is kept, only its location values are cleared. The same for extended XMP (`xmpext.go`). EXIF, extended XMP, or IPTC that may hold a location but can't be parsed fails the file (`ErrUnreadable`), nothing written. |
+| `no-camera` | `LevelNoCamera` | Excise APP13 entirely. Rebuild APP1 keeping only shooting data tags. Remove all XMP APP1 segments, extended XMP included. IFD1 (thumbnail) is never emitted. EXIF that can't be parsed is dropped. |
 | `clean` | `LevelClean` | Drop all non-structural segments: keep only APP0 (`0xFFE0`), SOF (`0xFFC0`–`0xFFCF`, excluding `0xFFC4`/`0xFFC8`), DHT (`0xFFC4`), DQT (`0xFFDB`), DRI (`0xFFDD`), SOS/SOI/EOI/RST. Everything else — APP1–APP15, COM (`0xFFFE`), vendor segments — is excised. Print steganography warning to stderr. |
 | `reencoded` | `LevelReencoded` | **Planned, not yet implemented.** Intended to do everything `clean` does plus rework pixel data to defeat pixel-level fingerprints (future `goindigo`). Today `Strip` returns `ErrReencodeNotImplemented` and the CLI exits non-zero before touching any file. Selectable via `--level reencoded` or the `--reencode` shorthand. |
 
@@ -148,7 +148,8 @@ Required strip test cases (all passing):
 - JPEG with no metadata → passes through without corruption
 - JPEG with IFD1 thumbnail → thumbnail absent after `no-camera`
 - `no-gps` on a camera-shaped EXIF (`cameraEXIF`) → MakerNote offset and thumbnail survive, no GPS left; falls back to a rebuild when GPS remains elsewhere
-- EXIF that can't be parsed (`damagedEXIF`) → `ErrUnreadableEXIF` and no output at `no-gps`; dropped at `no-camera`
+- EXIF that can't be parsed (`damagedEXIF`) → `ErrUnreadable` and no output at `no-gps`; dropped at `no-camera`
+- IPTC split over segments, and extended XMP in chunks → location gone, the rest kept, checksums updated; incomplete or damaged → `ErrUnreadable`
 - `reencoded` level → `Strip` returns `ErrReencodeNotImplemented`, no output written
 
 ## v1 scope boundary

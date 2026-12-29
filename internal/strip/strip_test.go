@@ -480,8 +480,8 @@ func TestUnreadableEXIF(t *testing.T) {
 
 				var out bytes.Buffer
 				err := Strip(bytes.NewReader(b.bytes()), &out, LevelNoGPS, nil)
-				if !errors.Is(err, ErrUnreadableEXIF) {
-					t.Errorf("no-gps: error = %v, want ErrUnreadableEXIF", err)
+				if !errors.Is(err, ErrUnreadable) {
+					t.Errorf("no-gps: error = %v, want ErrUnreadable", err)
 				}
 				if out.Len() != 0 {
 					t.Errorf("no-gps: wrote %d bytes despite the error", out.Len())
@@ -604,6 +604,142 @@ func TestNoGPS_StripsXMPLocation(t *testing.T) {
 	}
 	if len(xmpSeg) != len(payload) {
 		t.Errorf("no-gps: XMP length not preserved: got %d, want %d", len(xmpSeg), len(payload))
+	}
+}
+
+// TestNoGPS_SplitIPTC: Photoshop splits blocks too big for one segment, wherever
+// the limit falls. Here that is inside a big resource that isn't IPTC.
+func TestNoGPS_SplitIPTC(t *testing.T) {
+	big := bytes.Repeat([]byte("big"), 30000)
+	payload := photoshopAPP13(iimDataset(2, 80, "Jane"), iimDataset(2, 90, "Berlin"))
+	payload = append(payload, "8BIM\x03\xE8\x00\x00"...)
+	payload = append(binary.BigEndian.AppendUint32(payload, uint32(len(big))), big...)
+
+	var b jpegBuilder
+	b.add(0xE0, app0())
+	b.add(0xED, payload[:60000])
+	b.add(0xED, append([]byte(photoshopSig), payload[60000:]...))
+	b.add(0xC0, sof0())
+
+	segs, _, err := jpeg.Parse(bytes.NewReader(stripTo(t, b.bytes(), LevelNoGPS)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := photoshopRun(segs[1:]); n != 2 || len(segs) != 4 {
+		t.Fatalf("got %d segments with %d APP13, want 4 with 2", len(segs), n)
+	}
+	joined := append(bytes.Clone(segs[1].Data), segs[2].Data[len(photoshopSig):]...)
+	d, err := iptc.Parse(joined)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ds := d.Datasets(); len(ds) != 1 || string(ds[0].Value) != "Jane" {
+		t.Errorf("datasets = %v, want only the By-line", ds)
+	}
+	if !bytes.Contains(joined, big) {
+		t.Error("the resource that isn't IPTC was damaged")
+	}
+}
+
+func TestNoGPS_UnreadableIPTC(t *testing.T) {
+	strip := func(payload []byte) ([]byte, []byte, error) {
+		var b jpegBuilder
+		b.add(0xED, payload)
+		b.add(0xC0, sof0())
+		var out bytes.Buffer
+		err := Strip(bytes.NewReader(b.bytes()), &out, LevelNoGPS, nil)
+		return b.bytes(), out.Bytes(), err
+	}
+	city := photoshopAPP13(iimDataset(2, 90, "Berlin"))
+
+	for name, payload := range map[string][]byte{
+		"junk after the blocks": append(bytes.Clone(city), "junk"...),
+		"cut off":               city[:len(city)-3],
+		"old Photoshop header":  append([]byte("Adobe_Photoshop2.5:"), city[len(photoshopSig):]...),
+	} {
+		if _, out, err := strip(payload); !errors.Is(err, ErrUnreadable) || len(out) != 0 {
+			t.Errorf("%s: error = %v with %d bytes written, want ErrUnreadable and none", name, err, len(out))
+		}
+	}
+
+	// Without a location in it, unreadable data is no reason to refuse the photo.
+	in, out, err := strip(append(photoshopAPP13(iimDataset(2, 80, "Jane")), "junk"...))
+	if err != nil || !bytes.Equal(in, out) {
+		t.Errorf("no location: error = %v, unchanged = %v", err, bytes.Equal(in, out))
+	}
+}
+
+// extendedXMP returns the segments of an XMP whose extended part, xml, is split
+// into chunks of at most size bytes.
+func extendedXMP(xml string, size int) []jpeg.Segment {
+	guid := extendedGUID([]byte(xml))
+	segs := []jpeg.Segment{{Marker: 0xE1, Data: []byte(xmpSig + `<x xmpNote:HasExtendedXMP="` + guid + `"/>`)}}
+	for off := 0; off < len(xml); off += size {
+		p := []byte(extendedXMPSig + guid)
+		p = binary.BigEndian.AppendUint32(p, uint32(len(xml)))
+		p = binary.BigEndian.AppendUint32(p, uint32(off))
+		segs = append(segs, jpeg.Segment{Marker: 0xE1, Data: append(p, xml[off:min(off+size, len(xml))]...)})
+	}
+	return segs
+}
+
+func TestExtendedXMP(t *testing.T) {
+	const xml = `<rdf:Description photoshop:City="Berlin" dc:format="image/jpeg"/>`
+	good := extendedXMP(xml, 36) // splits "Berlin"
+	if bytes.Contains(good[1].Data, []byte("Berlin")) || bytes.Contains(good[2].Data, []byte("Berlin")) {
+		t.Fatal("fixture: the city should be split over two segments")
+	}
+	build := func(segs ...jpeg.Segment) []byte {
+		b := jpegBuilder{segs: append(segs, jpeg.Segment{Marker: 0xC0, Data: sof0()})}
+		return b.bytes()
+	}
+
+	t.Run("no-gps", func(t *testing.T) {
+		// Segments may come in any order.
+		segs, _, err := jpeg.Parse(bytes.NewReader(stripTo(t, build(good[0], good[2], good[1]), LevelNoGPS)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := `<rdf:Description photoshop:City="" dc:format="image/jpeg"/>      `
+		got := string(segs[2].Data[extendedXMPHeader:]) + string(segs[1].Data[extendedXMPHeader:])
+		if got != want {
+			t.Errorf("extended XMP = %q, want %q", got, want)
+		}
+		for i, s := range segs[:3] {
+			if !bytes.Contains(s.Data, []byte(extendedGUID([]byte(want)))) {
+				t.Errorf("segment %d doesn't carry the new checksum", i)
+			}
+		}
+	})
+	t.Run("no-gps without a location", func(t *testing.T) {
+		in := build(extendedXMP(`<rdf:Description dc:format="image/jpeg"/>`, 20)...)
+		if !bytes.Equal(stripTo(t, in, LevelNoGPS), in) {
+			t.Error("changed a file with no location")
+		}
+	})
+	t.Run("no-camera", func(t *testing.T) {
+		if hasMarker(stripTo(t, build(good...), LevelNoCamera), 0xE1) {
+			t.Error("extended XMP kept")
+		}
+	})
+
+	otherSize := jpeg.Segment{Marker: 0xE1, Data: bytes.Clone(good[2].Data)}
+	otherSize.Data[extendedXMPHeader-5]++
+	short := jpeg.Segment{Marker: 0xE1, Data: good[1].Data[:extendedXMPHeader-1]}
+	for name, segs := range map[string][]jpeg.Segment{
+		"chunk missing":      {good[0], good[1]},
+		"chunk twice":        {good[0], good[1], good[2], good[2]},
+		"sizes disagree":     {good[0], good[1], otherSize},
+		"header is cut off":  {good[0], short},
+		"first chunk absent": {good[0], good[2]},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var out bytes.Buffer
+			err := Strip(bytes.NewReader(build(segs...)), &out, LevelNoGPS, nil)
+			if !errors.Is(err, ErrUnreadable) || out.Len() != 0 {
+				t.Errorf("error = %v with %d bytes written, want ErrUnreadable and none", err, out.Len())
+			}
+		})
 	}
 }
 

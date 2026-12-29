@@ -44,13 +44,16 @@ Work:
       (2:55, 2:60, 2:62, 2:63) as they were at `no-gps`, so the real date can still be
       read (seen 2026-12-29 on a Lightroom-edited Sony photo). Rewrite or blank them.
 - [x] `no-gps` kept an EXIF segment it can't parse, GPS and all, and reported success.
-      Now fails the file (`ErrUnreadableEXIF`). EXIF with a nonstandard header also
+      Now fails the file (`ErrUnreadable`). EXIF with a nonstandard header also
       passed through, at `no-camera` too; now recognised (`holdsEXIF`).
-- [ ] `no-gps` keeps IPTC it can't parse, City and all, and reports success
-      (`appendNoGPSIPTC`; reproduced with junk bytes after the last resource block).
-- [ ] Extended XMP (APP1 `http://ns.adobe.com/xmp/extension/`) isn't recognised: `no-gps`
-      leaves a location in it readable, and `no-camera` (the default) keeps the segment,
-      though without the main XMP ExifTool ignores it (reproduced on a synthetic file).
+- [x] `no-gps` kept IPTC it can't parse, City and all, and IPTC split over segments.
+- [x] Extended XMP (APP1 `http://ns.adobe.com/xmp/extension/`) passed through `no-gps`
+      and `no-camera`.
+- [ ] **XMP with a nonstandard header passes through `no-camera` (the default) and
+      `no-gps`**, readable by ExifTool. It tries any APP1 that starts with `http` or
+      `XMP\0`, or contains `<exif:` or `<?xpacket`. Reproduced on a synthetic file.
+- [ ] `no-gps` leaves a location in EXIF or XMP stored inside a Photoshop APP13
+      (resources 0x0422 and 0x0424), readable by ExifTool. Reproduced on synthetic files.
 - [ ] Release builds: add macOS (`darwin/amd64`, `darwin/arm64`) and `linux/arm64`
       beside Linux amd64 and Windows (all plain cross-compiles). macOS binaries are
       unsigned: say in the README how to get past Gatekeeper (`xattr -d com.apple.quarantine`).

@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   GPS position included, and reported success. The photo now counts as an error and
   nothing is written for it; `no-camera` and `clean` still process it, by dropping
   that data.
+- **`no-gps` removes the location from IPTC split over several segments**, as Photoshop
+  writes large blocks, and treats IPTC that can't be read and may hold a location as
+  an error, like EXIF. It passed both on unchanged.
+- **Extended XMP** (the part of a large XMP that doesn't fit one segment): `no-gps`
+  now blanks the location in it, and `no-camera` removes it. Both left it in the file.
 - **`no-gps` and `no-camera` recognise EXIF with a nonstandard header** (such as a
   stray byte in front). Both levels passed it through untouched, although ExifTool
   can read the GPS position in it.
