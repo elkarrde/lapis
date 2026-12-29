@@ -669,6 +669,110 @@ func TestNoGPS_UnreadableIPTC(t *testing.T) {
 	}
 }
 
+// resource appends a Photoshop resource with a name, so the header isn't minimal.
+func resource(payload []byte, id uint16, data []byte) []byte {
+	payload = binary.BigEndian.AppendUint16(append(payload, "8BIM"...), id)
+	payload = append(payload, "\x02ab\x00"...)
+	payload = binary.BigEndian.AppendUint32(payload, uint32(len(data)))
+	payload = append(payload, data...)
+	if len(data)%2 != 0 {
+		payload = append(payload, 0)
+	}
+	return payload
+}
+
+func TestNoGPS_PhotoshopEXIFAndXMP(t *testing.T) {
+	const xml = `<rdf:RDF photoshop:City="Berlin" photoshop:Credit="Jane"/>`
+	const blanked = `<rdf:RDF photoshop:City="" photoshop:Credit="Jane"/>      `
+	eachByteOrder(t, func(t *testing.T, bo binary.AppendByteOrder) {
+		// "shared bytes" and "GPS pointer in IFD1" make the EXIF shrink in a rebuild.
+		for name, opts := range map[string]int{"in place": 0, "rebuilt": camShared, "rebuilt, IFD1": camIFD1GPS} {
+			t.Run(name, func(t *testing.T) {
+				tiff := newCameraEXIF(bo, opts).payload[6:]
+				payload := resource([]byte(photoshopSig), 1000, []byte("odd"))
+				payload = resource(payload, resEXIF, tiff)
+				payload = resource(payload, resXMP, []byte(xml))
+				payload = resource(payload, 1001, []byte("last"))
+
+				ts := time.Date(2021, 3, 4, 9, 8, 7, 0, time.UTC)
+				var b jpegBuilder
+				b.add(0xED, payload)
+				b.add(0xC0, sof0())
+				out := findSegment(stripToTime(t, b.bytes(), LevelNoGPS, &ts), 0xED)
+
+				if _, err := iptc.Parse(out); err != nil {
+					t.Fatalf("output doesn't parse: %v", err)
+				}
+				if hasGPSPointer(out) || bytes.Contains(out, []byte(camLat)) {
+					t.Error("GPS data left in the EXIF resource")
+				}
+				if bytes.Contains(out, []byte(camDate)) || !bytes.Contains(out, []byte("2021:03:04 09:08:07")) {
+					t.Error("the EXIF resource keeps the original date")
+				}
+				want := resource(resource(nil, resXMP, []byte(blanked)), 1001, []byte("last"))
+				if !bytes.HasSuffix(out, want) {
+					t.Errorf("the output should end in the blanked XMP and the last resource")
+				}
+				if first := resource([]byte(photoshopSig), 1000, []byte("odd")); !bytes.HasPrefix(out, first) {
+					t.Error("the first resource changed")
+				}
+			})
+		}
+
+		t.Run("unreadable", func(t *testing.T) {
+			tiff := newCameraEXIF(bo, 0).payload[6:]
+			copy(tiff[2:], "\x2B\x2B")
+			whole := resource([]byte(photoshopSig), resEXIF, tiff)
+			packet := resource([]byte(photoshopSig), resXMP, []byte(xml))
+			for name, payload := range map[string][]byte{
+				"EXIF":            whole,
+				"block with EXIF": append(resource([]byte(photoshopSig), resEXIF, newCameraEXIF(bo, 0).payload[6:]), "junk"...),
+				"block with XMP":  append(packet, "junk"...),
+			} {
+				var b jpegBuilder
+				b.add(0xED, payload)
+				b.add(0xC0, sof0())
+				var out bytes.Buffer
+				err := Strip(bytes.NewReader(b.bytes()), &out, LevelNoGPS, nil)
+				if !errors.Is(err, ErrUnreadable) || out.Len() != 0 {
+					t.Errorf("%s: error = %v with %d bytes written, want ErrUnreadable and none", name, err, out.Len())
+				}
+			}
+		})
+
+		t.Run("no location", func(t *testing.T) {
+			payload := resource([]byte(photoshopSig), resEXIF, newCameraEXIF(bo, camNoGPS).payload[6:])
+			payload = resource(payload, resEXIF3, []byte("not a TIFF block"))
+			payload = resource(payload, resXMP, []byte(blanked))
+			var b jpegBuilder
+			b.add(0xED, payload)
+			b.add(0xC0, sof0())
+			if in := b.bytes(); !bytes.Equal(stripTo(t, in, LevelNoGPS), in) {
+				t.Error("changed a file with no location")
+			}
+		})
+	})
+}
+
+func TestXMPWithNonstandardHeader(t *testing.T) {
+	const xml = `<rdf:RDF photoshop:City="Berlin" photoshop:Credit="Jane"/>`
+	const blanked = `<rdf:RDF photoshop:City="" photoshop:Credit="Jane"/>      `
+	for _, header := range []string{
+		xmpSig, "http://ns.adobe.com/xap/1.0/ ", "http://example.com/\x00", "XMP\x00", "",
+		"other\x00<?xpacket begin=''?>", "\x00" + xmpSig,
+	} {
+		var b jpegBuilder
+		b.add(0xE1, []byte(header+xml))
+		b.add(0xC0, sof0())
+		if got := findSegment(stripTo(t, b.bytes(), LevelNoGPS), 0xE1); string(got) != header+blanked {
+			t.Errorf("no-gps, header %q: got %q", header, got)
+		}
+		if hasMarker(stripTo(t, b.bytes(), LevelNoCamera), 0xE1) {
+			t.Errorf("no-camera, header %q: XMP kept", header)
+		}
+	}
+}
+
 // extendedXMP returns the segments of an XMP whose extended part, xml, is split
 // into chunks of at most size bytes.
 func extendedXMP(xml string, size int) []jpeg.Segment {

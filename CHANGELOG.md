@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an error, like EXIF. It passed both on unchanged.
 - **Extended XMP** (the part of a large XMP that doesn't fit one segment): `no-gps`
   now blanks the location in it, and `no-camera` removes it. Both left it in the file.
+- **`no-gps` and `no-camera` recognise XMP with a nonstandard header.** Both passed it
+  through untouched, names and location included.
+- `no-gps` removes the location from EXIF and XMP stored inside a Photoshop block.
 - **`no-gps` and `no-camera` recognise EXIF with a nonstandard header** (such as a
   stray byte in front). Both levels passed it through untouched, although ExifTool
   can read the GPS position in it.

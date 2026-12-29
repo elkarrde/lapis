@@ -80,7 +80,7 @@ WARNING: Pixel-level steganographic fingerprints are not addressed by --level cl
 
 ### EXIF IFD parser and serializer (`internal/strip/exif.go`)
 
-Find EXIF segments with `holdsEXIF` (`strip.go`), not `jpeg.IsEXIF`: other software reads EXIF with a nonstandard header, so it must not pass through as an unknown APP1.
+Find EXIF segments with `holdsEXIF` (`strip.go`), not `jpeg.IsEXIF`, and XMP with `holdsXMP`, not `jpeg.IsXMP`: other software reads both with a nonstandard header, so they must not pass through as an unknown APP1. EXIF and XMP can also sit inside APP13 as Photoshop resources (`photoshop.go`).
 
 `parseEXIF` reads all IFD entries and resolves their values from TIFF data offsets into `[]byte`. Sub-IFDs (Exif, GPS) are followed and stored separately. IFD1 (thumbnail) is not parsed, so every rebuild drops it — its entries reference raw thumbnail bytes by offset that cannot be safely relocated without specialized handling.
 
@@ -150,6 +150,7 @@ Required strip test cases (all passing):
 - `no-gps` on a camera-shaped EXIF (`cameraEXIF`) → MakerNote offset and thumbnail survive, no GPS left; falls back to a rebuild when GPS remains elsewhere
 - EXIF that can't be parsed (`damagedEXIF`) → `ErrUnreadable` and no output at `no-gps`; dropped at `no-camera`
 - IPTC split over segments, and extended XMP in chunks → location gone, the rest kept, checksums updated; incomplete or damaged → `ErrUnreadable`
+- XMP with a nonstandard header, and EXIF/XMP inside a Photoshop block → location gone at `no-gps`; dropped at `no-camera`
 - `reencoded` level → `Strip` returns `ErrReencodeNotImplemented`, no output written
 
 ## v1 scope boundary

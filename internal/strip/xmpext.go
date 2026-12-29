@@ -15,7 +15,6 @@ import (
 	"sort"
 
 	"codeberg.org/elkarrde/exifscalpel/jpeg"
-	"codeberg.org/elkarrde/exifscalpel/xmp"
 )
 
 // XMP too big for one segment continues in extended XMP: APP1 segments that each
@@ -65,25 +64,24 @@ func cleanExtendedDoc(segs []jpeg.Segment, guid string, chunks []int) error {
 	offset := func(i int) uint32 { return binary.BigEndian.Uint32(segs[i].Data[extendedXMPSizeAt+4:]) }
 	sort.Slice(chunks, func(a, b int) bool { return offset(chunks[a]) < offset(chunks[b]) })
 
-	payload := []byte(xmpSig) // the form CleanLocation takes
+	var doc []byte
 	for _, i := range chunks {
-		if size(i) != size(chunks[0]) || uint64(offset(i)) != uint64(len(payload)-len(xmpSig)) {
+		if size(i) != size(chunks[0]) || uint64(offset(i)) != uint64(len(doc)) {
 			return fmt.Errorf("the extended XMP %w: %w", ErrUnreadable, errIncomplete)
 		}
-		payload = append(payload, segs[i].Data[extendedXMPHeader:]...)
+		doc = append(doc, segs[i].Data[extendedXMPHeader:]...)
 	}
-	if uint64(len(payload)-len(xmpSig)) != uint64(size(chunks[0])) {
+	if uint64(len(doc)) != uint64(size(chunks[0])) {
 		return fmt.Errorf("the extended XMP %w: %w", ErrUnreadable, errIncomplete)
 	}
 
-	cleaned, changed, err := xmp.CleanLocation(payload)
+	xml, changed, err := blankXMPLocation(doc)
 	if err != nil {
-		return fmt.Errorf("the extended XMP: %w", err)
+		return err
 	}
 	if !changed {
 		return nil
 	}
-	xml := cleaned[len(xmpSig):]
 	newGUID := extendedGUID(xml)
 	for _, i := range chunks {
 		data := bytes.Clone(segs[i].Data)
@@ -92,7 +90,7 @@ func cleanExtendedDoc(segs []jpeg.Segment, guid string, chunks []int) error {
 		segs[i].Data = data
 	}
 	for i, s := range segs {
-		if jpeg.IsXMP(s) {
+		if holdsXMP(s) {
 			segs[i].Data = bytes.ReplaceAll(s.Data, []byte(guid), []byte(newGUID))
 		}
 	}
