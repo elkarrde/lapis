@@ -99,7 +99,7 @@ lapis --level no-camera --recursive ./archive
 
 At `no-gps`, which keeps XMP and IPTC, the dates in those are rewritten too. The camera maker's own data (MakerNotes) can still hold the real date: some Pentax and Sony cameras write it there. If the date matters, use `no-camera` or `clean`, which drop that data.
 
-**Note on Linux:** `ctime` (inode change time) cannot be set from userspace and will reflect the time of processing. This is documented in tool output and is a kernel limitation, not a bug.
+**Note on Linux and macOS:** `ctime` (inode change time) cannot be set from userspace and will reflect the time of processing. lapis says so when you use `--time`. On macOS the creation date may show it too.
 
 ---
 
@@ -125,19 +125,36 @@ At `no-gps`, which keeps XMP and IPTC, the dates in those are rewritten too. The
 
 ---
 
+## Install
+
+From v0.3.0 on, [GitHub Releases](https://github.com/elkarrde/lapis/releases) has one archive per system. Unpack it and run `lapis`; it needs nothing else.
+
+| Archive ends in | For |
+|---|---|
+| `linux-amd64.tar.gz` | Linux on a PC |
+| `linux-arm64.tar.gz` | Linux on 64-bit ARM, such as a Raspberry Pi with a 64-bit system |
+| `darwin-arm64.tar.gz` | macOS 13 or later, Apple silicon |
+| `darwin-amd64.tar.gz` | macOS 13 or later, Intel |
+| `windows-amd64.zip` | Windows |
+
+**On macOS**, the program isn't signed by an Apple developer account, so macOS blocks it if you downloaded it with a browser. Check the download against the `SHA256SUMS` file, then allow it once:
+
+```sh
+xattr -d com.apple.quarantine ./lapis
+```
+
+The macOS builds are not tested on a real Mac yet. Please report problems.
+
+---
+
 ## Build
 
 ```sh
-go build -o lapis ./cmd/lapis
+make build    # or: go build -o lapis ./cmd/lapis
+make dist     # tests, then archives for all systems and their checksums, in dist/
 ```
 
 Requires Go 1.22+. No external dependencies.
-
-Cross-compilation:
-```sh
-GOOS=windows GOARCH=amd64 go build -o lapis.exe ./cmd/lapis
-GOOS=darwin  GOARCH=arm64 go build -o lapis-mac ./cmd/lapis
-```
 
 ---
 

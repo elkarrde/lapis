@@ -130,15 +130,19 @@ func main() {
 	die(0)
 }
 
-// ctimeNote returns the once-per-run note printed when --time is used on Linux,
-// where the inode change time (ctime) cannot be set from userspace; it returns ""
-// on every other platform.
+// ctimeNote returns the once-per-run note printed when --time is used on Linux or
+// macOS, where the inode change time (ctime) cannot be set from userspace; it returns
+// "" on every other platform.
 func ctimeNote(goos string) string {
-	if goos != "linux" {
-		return ""
+	switch goos {
+	case "linux":
+		return "lapis: note: --time sets modification and access times. On Linux the change time (ctime)\n" +
+			"      cannot be set from userspace and will show when lapis ran (a kernel limitation)."
+	case "darwin":
+		return "lapis: note: --time sets modification and access times. On macOS the change time (ctime)\n" +
+			"      cannot be set and will show when lapis ran. The creation date may show it too."
 	}
-	return "lapis: note: --time sets modification and access times. On Linux the change time (ctime)\n" +
-		"      cannot be set from userspace and will show when lapis ran (a kernel limitation)."
+	return ""
 }
 
 // normaliseArgs converts Windows-style /flag and /flag=value tokens to --flag so

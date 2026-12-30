@@ -68,18 +68,19 @@ Work:
       the README (done).
 - [x] `no-gps` left some XMP locations (`exif:GPSDest*`, DJI drones, per-language names):
       fixed in exifscalpel v0.6.1.
-- [ ] Release builds: add macOS (`darwin/amd64`, `darwin/arm64`) and `linux/arm64`
-      beside Linux amd64 and Windows (all plain cross-compiles). macOS binaries are
-      unsigned: say in the README how to get past Gatekeeper (`xattr -d com.apple.quarantine`).
-      Consider a Makefile `dist` target like tidy-exif's (tar.gz per platform with
-      `LICENSE` + `README.md`).
+- [x] Release builds: `make dist` makes archives for Linux (amd64, arm64), macOS (amd64,
+      arm64) and Windows, with checksums. linux-arm64 tested 2026-12-30 on two devices (Debian 13
+      and Armbian): all tests pass, output identical to amd64.
+- [ ] macOS: nobody has run it on a Mac. Check that it starts, Gatekeeper and the `xattr`
+      command, and what `--time` does to the creation date. GitHub's macOS runners could
+      at least run the tests (free for public repositories).
 
 Release steps:
 - [x] `CHANGELOG.md`: `[Unreleased]` covers the module path move and the ctime note
-- [ ] Changelog: add the tail fix, new platforms
+- [x] Changelog: add the tail fix, new platforms
 - [ ] Bump `version` in `cmd/lapis/main.go`; turn `[Unreleased]` into `[0.3.0]` with the date and a link
-- [ ] `GOPROXY=off go test ./...`; build all release binaries
-- [ ] Tag `v0.3.0` and publish a GitHub Release with the binaries. This makes `go install github.com/elkarrde/lapis/cmd/lapis@latest` work (`v0.1.0`/`v0.2.0` declare the old `codeberg.org/elkarrde/lapis` module path)
+- [ ] `make dist` (runs the tests first)
+- [ ] Tag `v0.3.0` and publish a GitHub Release with the archives and `SHA256SUMS`. This makes `go install github.com/elkarrde/lapis/cmd/lapis@latest` work (`v0.1.0`/`v0.2.0` declare the old `codeberg.org/elkarrde/lapis` module path)
 - [ ] lapis-web: bump `[params].version` in `hugo.toml`, add the macOS/arm64 downloads, rebuild (`rm -rf public && hugo --minify`), user uploads `public/` to `iso3200.org/lapis/`
 - [ ] Update `STATUS.md` (both repos)
 

@@ -211,12 +211,12 @@ func TestInterleave(t *testing.T) {
 }
 
 func TestCtimeNote(t *testing.T) {
-	if note := ctimeNote("linux"); !strings.Contains(note, "ctime") {
-		t.Errorf("ctimeNote(linux) = %q, want a note mentioning ctime", note)
-	}
-	for _, goos := range []string{"windows", "darwin"} {
-		if note := ctimeNote(goos); note != "" {
-			t.Errorf("ctimeNote(%s) = %q, want empty", goos, note)
+	for goos, want := range map[string]string{"linux": "On Linux the change time (ctime)", "darwin": "On macOS the change time (ctime)"} {
+		if note := ctimeNote(goos); !strings.Contains(note, want) {
+			t.Errorf("ctimeNote(%s) = %q, want it to contain %q", goos, note, want)
 		}
+	}
+	if note := ctimeNote("windows"); note != "" {
+		t.Errorf("ctimeNote(windows) = %q, want empty", note)
 	}
 }

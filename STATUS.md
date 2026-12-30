@@ -17,7 +17,8 @@
 **2026-12-30:** `no-camera` and `clean` cut everything after the image, `no-camera` is now
 an allow-list, and metadata between progressive scans is treated like the rest at every
 level (`main`, unreleased). Open for v0.3.0: the tail at `no-gps` (waits for phone samples),
-and the macOS and linux-arm64 builds. See `TODO.md` and `docs/TAIL-SAMPLES.md`.
+and a first run of the macOS build on a Mac. `make dist` builds all platforms; linux-arm64 is
+tested on two devices. See `TODO.md` and `docs/TAIL-SAMPLES.md`.
 
 **Roadmap set (2026-12-06), no code written.** After reviewing tidy-exif (its
 Windows right-click app shipped in v0.2.0/v0.3.0) and winkit (that code as a
