@@ -76,26 +76,27 @@ func Strip(r io.Reader, w io.Writer, level Level, exifTime *time.Time) error {
 	if err != nil {
 		return err
 	}
-	out, err := processSegments(segs, level, exifTime)
+	scans, rest := splitScans(tail)
+	out, err := processSegments(append(segs, scans...), level, exifTime)
 	if err != nil {
 		return err
 	}
-	if level != LevelNoGPS {
-		tail = cutTail(tail)
+	if level != LevelNoGPS && len(rest) > 0 {
+		rest = endOfImage // and nothing after it
 	}
 
 	// Serialize into a buffer and re-parse it before writing a single byte to w.
 	// We never emit output we can't read back as a JPEG: this catches a rebuilt
 	// segment that overflowed its 16-bit length, and it matters most for the
 	// CLI's --in-place mode, where a corrupt result would overwrite the original.
-	var buf bytes.Buffer
-	if err := jpeg.Write(&buf, out, tail); err != nil {
+	result, err := writeJPEG(out, rest)
+	if err != nil {
 		return err
 	}
-	if _, _, err := jpeg.Parse(bytes.NewReader(buf.Bytes())); err != nil {
+	if _, _, err := jpeg.Parse(bytes.NewReader(result)); err != nil {
 		return fmt.Errorf("output validation failed: stripped result is not a valid JPEG: %w", err)
 	}
-	_, err = w.Write(buf.Bytes())
+	_, err = w.Write(result)
 	return err
 }
 
@@ -313,18 +314,17 @@ func cleanXMP(data []byte, exifTime *time.Time) (out []byte, changed bool, err e
 // whether there is any. The allow-list is the JFIF header (APP0: density/units), the
 // frame and coding-table markers in 0xC0–0xCF (SOF0–SOF15, DHT at 0xC4, DAC at 0xCC;
 // the unused JPG extension marker 0xC8 is excluded), DQT (0xDB), DRI (0xDD), SOS (0xDA),
-// and Adobe's colour transform (APP14), without which many CMYK images come out in
-// wrong colours.
+// DNL (0xDC, the number of lines, after the first scan), the image data, and Adobe's
+// colour transform (APP14), without which many CMYK images come out in wrong colours.
 //
-// SOI, EOI and RST markers never reach the segment list — jpeg.Parse emits SOI
-// itself and returns the scan data plus EOI as the opaque tail — so they need no
-// case here and are always preserved by jpeg.Write.
+// SOI, EOI and RST markers never reach the segment list, so they need no case here:
+// writeJPEG emits SOI, and splitScans leaves RST in the image data and EOI out.
 //
 // Everything not on this list is dropped: the other APPn (EXIF, XMP, ICC, IPTC/
 // Photoshop, MPF, C2PA, "Ducky", and every other vendor's), the COM comment
-// segment (0xFE), and any other non-structural marker. So is an APP0 that isn't JFIF
-// (a JFXX thumbnail, Canon's CIFF camera data), a thumbnail in the JFIF header, and
-// whatever follows the colour transform.
+// segment (0xFE), any other non-structural marker, and stray data. So is an APP0
+// that isn't JFIF (a JFXX thumbnail, Canon's CIFF camera data), a thumbnail in the JFIF
+// header, and whatever follows the colour transform.
 func structural(s jpeg.Segment) (jpeg.Segment, bool) {
 	switch m := s.Marker; {
 	case m == 0xE0:
@@ -344,7 +344,7 @@ func structural(s jpeg.Segment) (jpeg.Segment, bool) {
 		return s, true
 	case m >= 0xC0 && m <= 0xCF && m != 0xC8: // SOF0–15, DHT (0xC4), DAC (0xCC)
 		return s, true
-	case m == 0xDB, m == 0xDD, m == 0xDA: // DQT, DRI, SOS
+	case m == 0xDB, m == 0xDD, m == 0xDA, m == 0xDC, m == imageData: // DQT, DRI, SOS, DNL
 		return s, true
 	}
 	return s, false

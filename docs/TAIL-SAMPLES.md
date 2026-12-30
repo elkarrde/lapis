@@ -20,10 +20,12 @@ Four have data after it, which lapis copied at every level, `clean` included, up
   past the end of the file.
 - Searching for `FFD8` would miss the Minolta preview, and searching for the last `FFD9`
   would keep all four. Only cutting at the EOI found by walking the markers is safe.
-- Six of the 32 are progressive. None has a segment between its scans.
+- Six of the 32 are progressive. None has metadata between its scans. Tested instead by
+  inserting real EXIF with GPS, IPTC and a comment between the scans of those six: gone at
+  every level as it should be, pixels unchanged, and `clean` gives the same file as for the
+  untouched photo.
 
-**Still missing:** a Pixel Motion Photo, a Samsung phone photo, and a progressive JPEG with
-segments between scans.
+**Still missing:** a Pixel Motion Photo and a Samsung phone photo.
 
 ## Checking the result
 

@@ -164,4 +164,6 @@ writes **verbatim at every level, including `clean`** — data after EOI (Google
 Motion Photo MP4, Samsung trailer) and segments between progressive scans. This
 is now scheduled as a fix for v0.3.0. Note for the WASM plan: once the tail is
 cleaned, the output is no longer `strippedHeader + file.slice(sosOffset)` — the
-header-only entry point must also return where the kept scan data ends (EOI).
+header-only entry point must also return where the kept scan data ends (EOI). Since
+2026-12-30 segments between the scans are edited too, so for a progressive file it needs
+the whole image, not just the header.

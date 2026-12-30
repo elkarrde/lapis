@@ -27,8 +27,7 @@ Work:
       MP4 — which can carry its own GPS/udta metadata —, Samsung trailers, …) and any
       APPn/COM segment between the scans of a progressive JPEG. This contradicts the
       documented `clean` contract ("everything else is excised").
-  - [ ] Collect real samples first: a Pixel Motion Photo, a Samsung phone shot, a
-        progressive JPEG with segments between scans. Record what each carries
+  - [ ] Collect real samples first: a Pixel Motion Photo, a Samsung phone shot. Record what each carries
         (exiftool `-a -G1 -ee`) in `docs/` before changing code.
     - [x] Camera previews: four photos already in the corpus (`DSC01296`, `P1080364`,
           `P2660960`, `PICT0512`), recorded in `docs/TAIL-SAMPLES.md`.
@@ -37,15 +36,15 @@ Work:
   - [x] Where the tail is dropped, drop the MPF index (APP2) that points into it as well.
   - [ ] `no-gps`: keeps the tail for now. Plan: keep camera previews, like the thumbnail; a
         motion photo's video can hold a location, so decide from the phone samples.
-  - [x] Drop everything after EOI at `clean` and `no-camera` (`cutTail`).
+  - [x] Drop everything after EOI at `clean` and `no-camera` (`splitScans`).
         Find EOI by walking markers after SOS (in entropy-coded data `0xFF` is
         stuffed as `FF00`, RSTn are `FFD0`–`FFD7`), not by searching the last `FFD9`.
-  - [ ] Between-scan segments of progressive files: apply the same level policy as
-        the header segments. May belong in exifscalpel (a parse that walks all scans)
-        — decide there, release exifscalpel first if so.
-  - [ ] Tests with synthetic fixtures (`jpegBuilder` + trailer, + between-scan COM/APP1);
-        then verify the built binary against the real samples.
-  - [ ] Document the behaviour in README / CLAUDE.md level table; changelog entry.
+  - [x] Between-scan segments of progressive files: same level policy as the header
+        segments (`splitScans`, 2026-12-30). Kept in lapis; move it to exifscalpel if a
+        second tool needs it.
+  - [x] Tests with synthetic fixtures (trailer, between-scan metadata). Still to do: the
+        built binary against the phone samples.
+  - [x] Document the behaviour in README / CLAUDE.md level table; changelog entry.
 - [x] **`no-camera` (the default) kept JPEG comments and every segment it didn't know**
       (COM, vendor APPn). Seen 2026-12-30 with a made-up file: a name and place in a comment
       and a serial number in an APP5 survived. Now an allow-list as at `clean`,

@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`no-camera` and `clean` remove everything after the end of the image.** Many cameras
   put a second, smaller copy of the photo there, often with the maker's name in it, and
   phones the video of a motion photo. Every level copied it. `no-gps` still does.
+- **Metadata between the scans of a progressive JPEG** is now treated like the rest, at
+  every level. All of them, `clean` included, let it through.
 - **`no-camera` removes comments and all data it doesn't recognise**, such as other
   makers' own segments and the index of pictures after the image. It kept them, names and
   places included. It now keeps only what is needed to show the image, the colour
