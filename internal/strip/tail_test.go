@@ -92,7 +92,7 @@ func TestStrip_AllowList(t *testing.T) {
 	for level, want := range map[Level][]jpeg.Segment{
 		LevelNoCamera: {{Marker: 0xE0, Data: app0()}, {Marker: 0xE1, Data: info}, {Marker: 0xE2, Data: []byte(icc)},
 			{Marker: 0xEE, Data: []byte(adobe)}, {Marker: 0xC0, Data: sof0()}},
-		LevelClean: {{Marker: 0xE0, Data: app0()}, {Marker: 0xC0, Data: sof0()}},
+		LevelClean: {{Marker: 0xE0, Data: app0()}, {Marker: 0xEE, Data: []byte(adobe)}, {Marker: 0xC0, Data: sof0()}},
 	} {
 		got, _, err := jpeg.Parse(bytes.NewReader(stripTo(t, b.bytes(), level)))
 		if err != nil {

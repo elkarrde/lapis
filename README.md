@@ -37,7 +37,7 @@ Sharing a photo without stripping this data can expose your location, your equip
 
 **`no-camera`** *(default)* — Strip GPS, device identifiers, serial numbers, owner/artist/copyright fields, software fingerprints, unique image IDs, embedded thumbnail, XMP and IPTC blocks, comments, previews and videos stored after the image, and anything lapis doesn't recognise. Keep the colour profile and shooting data: shutter speed, aperture, ISO, focal length, exposure compensation, capture time, dimensions, colour space.
 
-**`clean`** — Strip everything addressable. Drop all non-structural segments: APP1–APP15, COM, and any vendor-specific blocks. Keep only APP0 (JFIF), SOF, DHT, DQT, DRI, and pixel data markers, and cut everything after the end of the image. Rebuilds a clean file structure without re-encoding pixel data. Warns about steganographic fingerprints (see below).
+**`clean`** — Strip everything addressable. Drop all non-structural segments: EXIF, XMP, IPTC, colour profile, comments, and any vendor-specific blocks. Keep only APP0 (JFIF), the 12 bytes of APP14 that say how the colours are stored (without them many CMYK photos come out in wrong colours), SOF, DHT, DQT, DRI, and pixel data markers, and cut everything after the end of the image. Rebuilds a clean file structure without re-encoding pixel data. Warns about steganographic fingerprints (see below).
 
 **`reencoded`** *(planned)* — Everything `clean` does, plus reworking the pixel data itself to defeat pixel-level fingerprints (the future `goindigo` engine). Not yet implemented: selecting it (via `--level reencoded` or the `--reencode` shorthand) exits with an error rather than writing a file.
 

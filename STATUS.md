@@ -15,8 +15,8 @@
 ## Notes
 
 **2026-12-30:** `no-camera` and `clean` cut everything after the image, and `no-camera` is
-now an allow-list (`main`, unreleased). Open for v0.3.0: the tail at `no-gps`, segments
-between progressive scans, and colours of YCCK files at `clean`. See `TODO.md` and
+now an allow-list (`main`, unreleased). Open for v0.3.0: the tail at `no-gps`, and segments
+between progressive scans. See `TODO.md` and
 `docs/TAIL-SAMPLES.md`.
 
 **Roadmap set (2026-12-06), no code written.** After reviewing tidy-exif (its
@@ -33,7 +33,7 @@ archived. Details: `TODO.md`, `FUTURE.md`.
 
 `no-gps`, `no-camera`, and `clean` strip levels are implemented and tested
 (`clean` keeps only structural segments — APP0/SOF/DHT/DQT/DRI/SOS — and drops
-all APP1–APP15, COM, and vendor segments). Output is validated before
+all other APPn, COM, and vendor segments; since 2026-12-30 it also keeps Adobe's colour transform). Output is validated before
 writing (`Strip` re-parses its result; a failed strip writes nothing). The
 `--time` value is applied to surviving EXIF DateTime fields as well as the
 filesystem, including the Windows creation time. The CLI accepts flags and paths

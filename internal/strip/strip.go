@@ -112,14 +112,14 @@ func processSegments(segs []jpeg.Segment, level Level, exifTime *time.Time) ([]j
 		fmt.Fprintln(os.Stderr, cleanWarning)
 		for _, s := range segs {
 			// allow-list: keep only structural segments, drop everything else
-			// (APP1–APP15, COM, and any vendor segment that can carry metadata)
+			// (EXIF, XMP, COM, and any vendor segment that can carry metadata)
 			if s, ok := structural(s); ok {
 				out = append(out, s)
 			}
 		}
 
 	case LevelNoCamera:
-		// allow-list, like clean, plus the shooting data and what the colours need
+		// allow-list, like clean, plus the shooting data and the colour profile
 		for _, s := range segs {
 			if holdsEXIF(s) {
 				newData, err := processNoCameraEXIF(s.Data, exifTime)
@@ -127,7 +127,7 @@ func processSegments(segs []jpeg.Segment, level Level, exifTime *time.Time) ([]j
 					out = append(out, jpeg.Segment{Marker: 0xE1, Data: newData})
 				}
 				// on parse failure, drop segment rather than expose raw data
-			} else if s, ok := colour(s); ok {
+			} else if s.Marker == 0xE2 && bytes.HasPrefix(s.Data, []byte("ICC_PROFILE\x00")) {
 				out = append(out, s)
 			} else if s, ok := structural(s); ok {
 				out = append(out, s)
@@ -312,17 +312,19 @@ func cleanXMP(data []byte, exifTime *time.Time) (out []byte, changed bool, err e
 // structural returns the part of s that a viewer needs to decode the image, and
 // whether there is any. The allow-list is the JFIF header (APP0: density/units), the
 // frame and coding-table markers in 0xC0–0xCF (SOF0–SOF15, DHT at 0xC4, DAC at 0xCC;
-// the unused JPG extension marker 0xC8 is excluded), DQT (0xDB), DRI (0xDD), and SOS
-// (0xDA).
+// the unused JPG extension marker 0xC8 is excluded), DQT (0xDB), DRI (0xDD), SOS (0xDA),
+// and Adobe's colour transform (APP14), without which many CMYK images come out in
+// wrong colours.
 //
 // SOI, EOI and RST markers never reach the segment list — jpeg.Parse emits SOI
 // itself and returns the scan data plus EOI as the opaque tail — so they need no
 // case here and are always preserved by jpeg.Write.
 //
-// Everything not on this list is dropped: APP1–APP15 (EXIF, XMP, ICC, IPTC/
-// Photoshop, MPF, C2PA, "Ducky", and every other vendor APPn), the COM comment
+// Everything not on this list is dropped: the other APPn (EXIF, XMP, ICC, IPTC/
+// Photoshop, MPF, C2PA, "Ducky", and every other vendor's), the COM comment
 // segment (0xFE), and any other non-structural marker. So is an APP0 that isn't JFIF
-// (a JFXX thumbnail, Canon's CIFF camera data), and a thumbnail in the JFIF header.
+// (a JFXX thumbnail, Canon's CIFF camera data), a thumbnail in the JFIF header, and
+// whatever follows the colour transform.
 func structural(s jpeg.Segment) (jpeg.Segment, bool) {
 	switch m := s.Marker; {
 	case m == 0xE0:
@@ -333,24 +335,16 @@ func structural(s jpeg.Segment) (jpeg.Segment, bool) {
 		s.Data = bytes.Clone(s.Data[:size])
 		s.Data[size-2], s.Data[size-1] = 0, 0
 		return s, true
+	case m == 0xEE:
+		const size = 12 // "Adobe", version, two flag words, transform
+		if len(s.Data) < size || !bytes.HasPrefix(s.Data, []byte("Adobe")) {
+			return s, false
+		}
+		s.Data = s.Data[:size]
+		return s, true
 	case m >= 0xC0 && m <= 0xCF && m != 0xC8: // SOF0–15, DHT (0xC4), DAC (0xCC)
 		return s, true
 	case m == 0xDB, m == 0xDD, m == 0xDA: // DQT, DRI, SOS
-		return s, true
-	}
-	return s, false
-}
-
-// colour returns the part of s that tells how to show the image's colours, and
-// whether there is any: an ICC profile (APP2), or Adobe's colour transform (APP14),
-// without which CMYK and RGB images can come out in wrong colours.
-func colour(s jpeg.Segment) (jpeg.Segment, bool) {
-	const adobe = 12 // "Adobe", version, two flag words, transform
-	switch {
-	case s.Marker == 0xE2 && bytes.HasPrefix(s.Data, []byte("ICC_PROFILE\x00")):
-		return s, true
-	case s.Marker == 0xEE && len(s.Data) >= adobe && bytes.HasPrefix(s.Data, []byte("Adobe")):
-		s.Data = s.Data[:adobe]
 		return s, true
 	}
 	return s, false

@@ -50,10 +50,9 @@ Work:
       (COM, vendor APPn). Seen 2026-12-30 with a made-up file: a name and place in a comment
       and a serial number in an APP5 survived. Now an allow-list as at `clean`,
       plus the filtered EXIF, the ICC profile and Adobe's colour transform.
-- [ ] `clean` drops Adobe's colour transform (APP14), as documented, so a CMYK JPEG saved as
-      YCCK (Photoshop's usual kind) comes out in wrong colours. Seen 2026-12-30 with a
-      made-up file; the 32 corpus photos are unaffected. Keeping its 12 bytes, as `no-camera`
-      does, would fix it (owner decides: it hints at the software that saved the file).
+- [x] `clean` dropped Adobe's colour transform (APP14), so a CMYK JPEG saved as YCCK
+      (Photoshop's usual kind) came out in wrong colours. Its 12 bytes now stay, although
+      they hint at the software that saved the file (owner's decision, 2026-12-30).
 - [x] `--time` left the dates in XMP and IPTC as they were at `no-gps`.
 - [x] `no-gps` kept an EXIF segment it can't parse, GPS and all, and reported success.
       Now fails the file (`ErrUnreadable`). EXIF with a nonstandard header also

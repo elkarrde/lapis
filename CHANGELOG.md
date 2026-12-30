@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   makers' own segments and the index of pictures after the image. It kept them, names and
   places included. It now keeps only what is needed to show the image, the colour
   information (ICC profile, Adobe colour transform) and the shooting data.
+- **`clean` no longer gives CMYK photos wrong colours.** It dropped Adobe's colour
+  transform, which most CMYK JPEGs from Photoshop need. Those 12 bytes now stay.
 - `no-camera` and `clean` remove a thumbnail or camera data stored in or beside the JFIF
   header.
 - **`no-gps` no longer passes on EXIF it can't read.** It kept such data as it was,
