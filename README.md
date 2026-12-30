@@ -33,11 +33,11 @@ Sharing a photo without stripping this data can expose your location, your equip
 
 ## Stripping levels
 
-**`no-gps`** — Strip GPS and location data only. Keep everything else: camera model, lens, shooting data. If a photo's metadata is too damaged to read, lapis reports an error and writes nothing, because the location could still be in it; `no-camera` and `clean` drop such data instead.
+**`no-gps`** — Strip GPS and location data only. Keep everything else: camera model, lens, shooting data, and what is stored after the image, such as a preview or the video of a motion photo. lapis doesn't look for a location in that part yet. If a photo's metadata is too damaged to read, lapis reports an error and writes nothing, because the location could still be in it; `no-camera` and `clean` drop such data instead.
 
-**`no-camera`** *(default)* — Strip GPS, device identifiers, serial numbers, owner/artist/copyright fields, software fingerprints, unique image IDs, embedded thumbnail, XMP and IPTC blocks. Keep shooting data: shutter speed, aperture, ISO, focal length, exposure compensation, capture time, dimensions, colour space.
+**`no-camera`** *(default)* — Strip GPS, device identifiers, serial numbers, owner/artist/copyright fields, software fingerprints, unique image IDs, embedded thumbnail, XMP and IPTC blocks, comments, previews and videos stored after the image, and anything lapis doesn't recognise. Keep the colour profile and shooting data: shutter speed, aperture, ISO, focal length, exposure compensation, capture time, dimensions, colour space.
 
-**`clean`** — Strip everything addressable. Drop all non-structural segments: APP1–APP15, COM, and any vendor-specific blocks. Keep only APP0 (JFIF), SOF, DHT, DQT, DRI, and pixel data markers. Rebuilds a clean file structure without re-encoding pixel data. Warns about steganographic fingerprints (see below).
+**`clean`** — Strip everything addressable. Drop all non-structural segments: APP1–APP15, COM, and any vendor-specific blocks. Keep only APP0 (JFIF), SOF, DHT, DQT, DRI, and pixel data markers, and cut everything after the end of the image. Rebuilds a clean file structure without re-encoding pixel data. Warns about steganographic fingerprints (see below).
 
 **`reencoded`** *(planned)* — Everything `clean` does, plus reworking the pixel data itself to defeat pixel-level fingerprints (the future `goindigo` engine). Not yet implemented: selecting it (via `--level reencoded` or the `--reencode` shorthand) exits with an error rather than writing a file.
 

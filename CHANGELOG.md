@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   time (`ctime`) cannot be set from userspace and will show when lapis ran.
 
 ### Fixed
+- **`no-camera` and `clean` remove everything after the end of the image.** Many cameras
+  put a second, smaller copy of the photo there, often with the maker's name in it, and
+  phones the video of a motion photo. Every level copied it. `no-gps` still does.
+- **`no-camera` removes comments and all data it doesn't recognise**, such as other
+  makers' own segments and the index of pictures after the image. It kept them, names and
+  places included. It now keeps only what is needed to show the image, the colour
+  information (ICC profile, Adobe colour transform) and the shooting data.
+- `no-camera` and `clean` remove a thumbnail or camera data stored in or beside the JFIF
+  header.
 - **`no-gps` no longer passes on EXIF it can't read.** It kept such data as it was,
   GPS position included, and reported success. The photo now counts as an error and
   nothing is written for it; `no-camera` and `clean` still process it, by dropping

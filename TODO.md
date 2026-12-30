@@ -32,11 +32,12 @@ Work:
         (exiftool `-a -G1 -ee`) in `docs/` before changing code.
     - [x] Camera previews: four photos already in the corpus (`DSC01296`, `P1080364`,
           `P2660960`, `PICT0512`), recorded in `docs/TAIL-SAMPLES.md`.
-  - [ ] Check with `exifinspector --leaks` (commands in `docs/TAIL-SAMPLES.md`): now 4 of 32
-        at `no-camera` and `clean`, should be 0.
-  - [ ] Where the tail is dropped, drop the MPF index (APP2) that points into it as well.
-  - [ ] Drop everything after EOI, at least at `clean` (decide per level from the
-        samples; `no-camera` very likely too — an MP4 is not "shooting data").
+  - [x] Check with `exifinspector --leaks` (commands in `docs/TAIL-SAMPLES.md`): was 4 of 32
+        at `no-camera` and `clean`, now 0.
+  - [x] Where the tail is dropped, drop the MPF index (APP2) that points into it as well.
+  - [ ] `no-gps`: keeps the tail for now. Plan: keep camera previews, like the thumbnail; a
+        motion photo's video can hold a location, so decide from the phone samples.
+  - [x] Drop everything after EOI at `clean` and `no-camera` (`cutTail`).
         Find EOI by walking markers after SOS (in entropy-coded data `0xFF` is
         stuffed as `FF00`, RSTn are `FFD0`–`FFD7`), not by searching the last `FFD9`.
   - [ ] Between-scan segments of progressive files: apply the same level policy as
@@ -45,10 +46,14 @@ Work:
   - [ ] Tests with synthetic fixtures (`jpegBuilder` + trailer, + between-scan COM/APP1);
         then verify the built binary against the real samples.
   - [ ] Document the behaviour in README / CLAUDE.md level table; changelog entry.
-- [ ] **`no-camera` (the default) keeps JPEG comments and every segment it doesn't know**
+- [x] **`no-camera` (the default) kept JPEG comments and every segment it didn't know**
       (COM, vendor APPn). Seen 2026-12-30 with a made-up file: a name and place in a comment
-      and a serial number in an APP5 survived. `clean` drops both. Probably an allow-list
-      as at `clean`, plus the filtered EXIF and the ICC profile (colours).
+      and a serial number in an APP5 survived. Now an allow-list as at `clean`,
+      plus the filtered EXIF, the ICC profile and Adobe's colour transform.
+- [ ] `clean` drops Adobe's colour transform (APP14), as documented, so a CMYK JPEG saved as
+      YCCK (Photoshop's usual kind) comes out in wrong colours. Seen 2026-12-30 with a
+      made-up file; the 32 corpus photos are unaffected. Keeping its 12 bytes, as `no-camera`
+      does, would fix it (owner decides: it hints at the software that saved the file).
 - [x] `--time` left the dates in XMP and IPTC as they were at `no-gps`.
 - [x] `no-gps` kept an EXIF segment it can't parse, GPS and all, and reported success.
       Now fails the file (`ErrUnreadable`). EXIF with a nonstandard header also

@@ -1,6 +1,6 @@
 # Status
 
-*Last updated: 2026-12-29*
+*Last updated: 2026-12-30*
 
 | Field | Value |
 |:--|:--|
@@ -13,6 +13,11 @@
 | Blocker | none for v0.3.0 (needs real phone sample files). v0.4.0 waits for winkit v0.1.0. Site live at <https://iso3200.org/lapis/> (2026-09-22), linking to the GitHub releases |
 
 ## Notes
+
+**2026-12-30:** `no-camera` and `clean` cut everything after the image, and `no-camera` is
+now an allow-list (`main`, unreleased). Open for v0.3.0: the tail at `no-gps`, segments
+between progressive scans, and colours of YCCK files at `clean`. See `TODO.md` and
+`docs/TAIL-SAMPLES.md`.
 
 **Roadmap set (2026-12-06), no code written.** After reviewing tidy-exif (its
 Windows right-click app shipped in v0.2.0/v0.3.0) and winkit (that code as a

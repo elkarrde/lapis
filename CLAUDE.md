@@ -63,8 +63,8 @@ All metadata work operates directly on the binary JPEG segment structure — no 
 | Level | Constant | Action |
 |-------|----------|--------|
 | `no-gps` | `LevelNoGPS` | Remove the GPS IFD from APP1 in place (`exif.DetachIFD`), so MakerNotes and the thumbnail survive; rebuild only when that can't remove all of it. Strip IPTC location datasets from APP13 (via `exifscalpel/iptc`) and blank location/GPS fields in XMP (via `xmp.CleanLocation`); XMP is kept, only its location values are cleared. The same for extended XMP (`xmpext.go`). EXIF, extended XMP, or IPTC that may hold a location but can't be parsed fails the file (`ErrUnreadable`), nothing written. |
-| `no-camera` | `LevelNoCamera` | Excise APP13 entirely. Rebuild APP1 keeping only shooting data tags. Remove all XMP APP1 segments, extended XMP included. IFD1 (thumbnail) is never emitted. EXIF that can't be parsed is dropped. |
-| `clean` | `LevelClean` | Drop all non-structural segments: keep only APP0 (`0xFFE0`), SOF (`0xFFC0`–`0xFFCF`, excluding `0xFFC4`/`0xFFC8`), DHT (`0xFFC4`), DQT (`0xFFDB`), DRI (`0xFFDD`), SOS/SOI/EOI/RST. Everything else — APP1–APP15, COM (`0xFFFE`), vendor segments — is excised. Print steganography warning to stderr. |
+| `no-camera` | `LevelNoCamera` | Excise APP13 entirely. Rebuild APP1 keeping only shooting data tags. An allow-list: besides that EXIF, only what `structural` and `colour` (`strip.go`) return is kept, i.e. the `clean` set plus ICC (APP2) and Adobe's colour transform (APP14); XMP, COM, MPF and unknown APPn go. Data after EOI is cut (`cutTail`, `tail.go`). IFD1 (thumbnail) is never emitted. EXIF that can't be parsed is dropped. |
+| `clean` | `LevelClean` | Drop all non-structural segments: keep only a JFIF APP0 (`0xFFE0`, without its thumbnail), SOF (`0xFFC0`–`0xFFCF`, excluding `0xFFC4`/`0xFFC8`), DHT (`0xFFC4`), DQT (`0xFFDB`), DRI (`0xFFDD`), SOS/SOI/EOI/RST. Everything else — APP1–APP15, COM (`0xFFFE`), vendor segments — is excised, and so is data after EOI (`cutTail`). Segments between the scans of a progressive JPEG still pass, at every level. Print steganography warning to stderr. |
 | `reencoded` | `LevelReencoded` | **Planned, not yet implemented.** Intended to do everything `clean` does plus rework pixel data to defeat pixel-level fingerprints (future `goindigo`). Today `Strip` returns `ErrReencodeNotImplemented` and the CLI exits non-zero before touching any file. Selectable via `--level reencoded` or the `--reencode` shorthand. |
 
 Note: `no-camera` (formerly `journalist`) is the **default** level.
@@ -152,6 +152,7 @@ Required strip test cases (all passing):
 - IPTC split over segments, and extended XMP in chunks → location gone, the rest kept, checksums updated; incomplete or damaged → `ErrUnreadable`
 - XMP with a nonstandard header, and EXIF/XMP inside a Photoshop block → location gone at `no-gps`; dropped at `no-camera`
 - XMP/IPTC/Photoshop data inside EXIF → location gone, nothing moved; `--time` → dates in XMP and IPTC rewritten everywhere they can sit
+- Data after EOI, comments, unknown segments and JFIF thumbnails → gone at `no-camera` and `clean`; colour segments kept at `no-camera` (`tail_test.go`)
 - `reencoded` level → `Strip` returns `ErrReencodeNotImplemented`, no output written
 
 ## v1 scope boundary

@@ -80,6 +80,9 @@ func Strip(r io.Reader, w io.Writer, level Level, exifTime *time.Time) error {
 	if err != nil {
 		return err
 	}
+	if level != LevelNoGPS {
+		tail = cutTail(tail)
+	}
 
 	// Serialize into a buffer and re-parse it before writing a single byte to w.
 	// We never emit output we can't read back as a JPEG: this catches a rebuilt
@@ -110,23 +113,23 @@ func processSegments(segs []jpeg.Segment, level Level, exifTime *time.Time) ([]j
 		for _, s := range segs {
 			// allow-list: keep only structural segments, drop everything else
 			// (APP1–APP15, COM, and any vendor segment that can carry metadata)
-			if isStructuralClean(s.Marker) {
+			if s, ok := structural(s); ok {
 				out = append(out, s)
 			}
 		}
 
 	case LevelNoCamera:
+		// allow-list, like clean, plus the shooting data and what the colours need
 		for _, s := range segs {
-			switch {
-			case s.Marker == 0xED: // APP13 / IPTC — excise entirely
-			case holdsXMP(s), isExtendedXMP(s): // XMP APP1 — excise
-			case holdsEXIF(s):
+			if holdsEXIF(s) {
 				newData, err := processNoCameraEXIF(s.Data, exifTime)
 				if err == nil {
 					out = append(out, jpeg.Segment{Marker: 0xE1, Data: newData})
 				}
 				// on parse failure, drop segment rather than expose raw data
-			default:
+			} else if s, ok := colour(s); ok {
+				out = append(out, s)
+			} else if s, ok := structural(s); ok {
 				out = append(out, s)
 			}
 		}
@@ -306,10 +309,11 @@ func cleanXMP(data []byte, exifTime *time.Time) (out []byte, changed bool, err e
 	return out, !bytes.Equal(out, data), nil
 }
 
-// isStructuralClean reports whether a segment marker must survive the clean
-// level. The allow-list is APP0 (JFIF density/units), the frame and coding-table
-// markers in 0xC0–0xCF (SOF0–SOF15, DHT at 0xC4, DAC at 0xCC; the unused JPG
-// extension marker 0xC8 is excluded), DQT (0xDB), DRI (0xDD), and SOS (0xDA).
+// structural returns the part of s that a viewer needs to decode the image, and
+// whether there is any. The allow-list is the JFIF header (APP0: density/units), the
+// frame and coding-table markers in 0xC0–0xCF (SOF0–SOF15, DHT at 0xC4, DAC at 0xCC;
+// the unused JPG extension marker 0xC8 is excluded), DQT (0xDB), DRI (0xDD), and SOS
+// (0xDA).
 //
 // SOI, EOI and RST markers never reach the segment list — jpeg.Parse emits SOI
 // itself and returns the scan data plus EOI as the opaque tail — so they need no
@@ -317,20 +321,37 @@ func cleanXMP(data []byte, exifTime *time.Time) (out []byte, changed bool, err e
 //
 // Everything not on this list is dropped: APP1–APP15 (EXIF, XMP, ICC, IPTC/
 // Photoshop, MPF, C2PA, "Ducky", and every other vendor APPn), the COM comment
-// segment (0xFE), and any other non-structural marker.
-func isStructuralClean(m byte) bool {
-	switch {
-	case m == 0xE0: // APP0 / JFIF
-		return true
+// segment (0xFE), and any other non-structural marker. So is an APP0 that isn't JFIF
+// (a JFXX thumbnail, Canon's CIFF camera data), and a thumbnail in the JFIF header.
+func structural(s jpeg.Segment) (jpeg.Segment, bool) {
+	switch m := s.Marker; {
+	case m == 0xE0:
+		const size = 14 // up to and including the thumbnail's width and height
+		if len(s.Data) < size || !bytes.HasPrefix(s.Data, []byte("JFIF\x00")) {
+			return s, false
+		}
+		s.Data = bytes.Clone(s.Data[:size])
+		s.Data[size-2], s.Data[size-1] = 0, 0
+		return s, true
 	case m >= 0xC0 && m <= 0xCF && m != 0xC8: // SOF0–15, DHT (0xC4), DAC (0xCC)
-		return true
-	case m == 0xDB: // DQT
-		return true
-	case m == 0xDD: // DRI
-		return true
-	case m == 0xDA: // SOS
-		return true
-	default:
-		return false
+		return s, true
+	case m == 0xDB, m == 0xDD, m == 0xDA: // DQT, DRI, SOS
+		return s, true
 	}
+	return s, false
+}
+
+// colour returns the part of s that tells how to show the image's colours, and
+// whether there is any: an ICC profile (APP2), or Adobe's colour transform (APP14),
+// without which CMYK and RGB images can come out in wrong colours.
+func colour(s jpeg.Segment) (jpeg.Segment, bool) {
+	const adobe = 12 // "Adobe", version, two flag words, transform
+	switch {
+	case s.Marker == 0xE2 && bytes.HasPrefix(s.Data, []byte("ICC_PROFILE\x00")):
+		return s, true
+	case s.Marker == 0xEE && len(s.Data) >= adobe && bytes.HasPrefix(s.Data, []byte("Adobe")):
+		s.Data = s.Data[:adobe]
+		return s, true
+	}
+	return s, false
 }

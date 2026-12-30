@@ -4,7 +4,7 @@ Recorded 2026-12-30, before changing code (see the opaque-tail item in `TODO.md`
 ExifTool and `exifinspector --map`. The 32 photos are the ones in `../masterdata/testdata`,
 which must not be committed. In all 32, walking the markers after SOS finds the EOI.
 
-Four have data after it, and today's lapis copies that data at every level, `clean` included:
+Four have data after it, which lapis copied at every level, `clean` included, up to `04dc981`:
 
 | Photo | After EOI | What it is |
 |---|---|---|
@@ -17,7 +17,7 @@ Four have data after it, and today's lapis copies that data at every level, `cle
   was found in any of the four; the Sony and Panasonic ones name the maker.
 - Two things point at it: an MPF index in APP2 (Sony, Panasonic), and the MakerNote (Sony,
   Minolta). A level that drops the preview has to drop the MPF index too, or it points
-  past the end of the file. `no-camera` keeps that index today.
+  past the end of the file.
 - Searching for `FFD8` would miss the Minolta preview, and searching for the last `FFD9`
   would keep all four. Only cutting at the EOI found by walking the markers is safe.
 - Six of the 32 are progressive. None has a segment between its scans.
@@ -40,4 +40,5 @@ The exit code is 3 if it finds something. It can show a leak, not prove there is
 At `no-camera` the date is left out because that level keeps the capture time on purpose.
 
 Result on 2026-12-30, lapis `411e030`: `no-gps` 0 of 32 (only 2 have a location to look
-for); `no-camera` and `clean` 4 of 32, exactly the four above. The target is 0.
+for); `no-camera` and `clean` 4 of 32, exactly the four above. After the fix: 0 of 32 at both
+levels, all 32 decode to the same pixels as before, and `no-gps` output is unchanged.
