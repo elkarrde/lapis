@@ -12,8 +12,8 @@ import "time"
 
 // setCreationTime is a no-op on platforms without a userspace-settable creation
 // time. On Linux the change time (ctime) is maintained by the kernel and cannot
-// be set; macOS birth time is left untouched. The modification and access times
-// are still set by os.Chtimes in Apply.
+// be set. The modification and access times are still set by os.Chtimes in Apply;
+// on macOS that also moves the birth time back when the new time is earlier.
 func setCreationTime(path string, t time.Time) error {
 	return nil
 }

@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Builds for macOS (Apple silicon and Intel, macOS 13 or later) and 64-bit ARM Linux.
   Every release file is now an archive with the licence and README, and there is a file
-  with their checksums. The macOS builds are not tested on a real Mac yet.
+  with their checksums. The tests run on all these systems at every change;
+  nobody has tried a downloaded release on a Mac yet.
 - On Linux and macOS, `--time` now prints a one-time note to stderr: the inode change
   time (`ctime`) cannot be set from userspace and will show when lapis ran.
 

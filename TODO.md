@@ -71,9 +71,11 @@ Work:
 - [x] Release builds: `make dist` makes archives for Linux (amd64, arm64), macOS (amd64,
       arm64) and Windows, with checksums. linux-arm64 tested 2026-12-30 on two devices (Debian 13
       and Armbian): all tests pass, output identical to amd64.
-- [ ] macOS: nobody has run it on a Mac. Check that it starts, Gatekeeper and the `xattr`
-      command, and what `--time` does to the creation date. GitHub's macOS runners could
-      at least run the tests (free for public repositories).
+- [x] Tests at every push on all five release platforms (`.github/workflows/test.yml`).
+      First run 2026-12-31: all pass. On macOS `--time` moves the creation date back with a
+      time in the past; a time in the future is not tried.
+- [ ] macOS: someone with a Mac should download a release with a browser and check that
+      Gatekeeper blocks it and the `xattr` command in the README is enough.
 
 Release steps:
 - [x] `CHANGELOG.md`: `[Unreleased]` covers the module path move and the ctime note

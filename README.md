@@ -99,7 +99,7 @@ lapis --level no-camera --recursive ./archive
 
 At `no-gps`, which keeps XMP and IPTC, the dates in those are rewritten too. The camera maker's own data (MakerNotes) can still hold the real date: some Pentax and Sony cameras write it there. If the date matters, use `no-camera` or `clean`, which drop that data.
 
-**Note on Linux and macOS:** `ctime` (inode change time) cannot be set from userspace and will reflect the time of processing. lapis says so when you use `--time`. On macOS the creation date may show it too.
+**Note on Linux and macOS:** `ctime` (inode change time) cannot be set from userspace and will reflect the time of processing. lapis says so when you use `--time`. On macOS the creation date moves back along with a time in the past; with a time in the future, expect it to show when lapis ran.
 
 ---
 
@@ -143,7 +143,7 @@ From v0.3.0 on, [GitHub Releases](https://github.com/elkarrde/lapis/releases) ha
 xattr -d com.apple.quarantine ./lapis
 ```
 
-The macOS builds are not tested on a real Mac yet. Please report problems.
+lapis is tested on macOS 26, Apple silicon and Intel, by GitHub's servers at every change. Nobody has tried a downloaded release on a Mac yet, so please report problems.
 
 ---
 
