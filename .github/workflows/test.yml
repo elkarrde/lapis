@@ -1,0 +1,67 @@
+# Runs the tests, and the built program on one made-up file, on every platform we release for.
+# No real photos: they never go into this repository.
+name: test
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GOPROXY: "off" # only the vendored code
+  GOTOOLCHAIN: local
+
+jobs:
+  test:
+    name: ${{ matrix.platform }}, Go ${{ matrix.go }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-amd64, runner: ubuntu-latest, go: stable }
+          - { platform: linux-arm64, runner: ubuntu-26.04-arm, go: stable }
+          - { platform: darwin-arm64, runner: macos-latest, go: stable }
+          - { platform: darwin-amd64, runner: macos-26-intel, go: stable }
+          - { platform: windows-amd64, runner: windows-latest, go: stable }
+          # The oldest Go that go.mod promises.
+          - { platform: linux-amd64, runner: ubuntu-latest, go: "1.22" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ matrix.go }}
+          cache: false
+
+      - name: Is this the platform it says?
+        run: test "$(go env GOOS)-$(go env GOARCH)" = "${{ matrix.platform }}"
+
+      - run: go vet ./...
+      - run: go test ./...
+
+      - name: Build and strip a file
+        run: |
+          CGO_ENABLED=0 go build -trimpath -o lapis.exe ./cmd/lapis
+          ./lapis.exe --version
+          # Start, comment "secret", start of scan, image data, end, and "hidden" after the end.
+          printf '\xff\xd8\xff\xfe\x00\x08secret\xff\xda\x00\x02image\xff\xd9hidden' > in.jpg
+          printf '\xff\xd8\xff\xda\x00\x02image\xff\xd9' > want.jpg
+          ./lapis.exe --level clean in.jpg
+          cmp _lapis/in.jpg want.jpg
+          ./lapis.exe --level clean --in-place --time random in.jpg
+          cmp in.jpg want.jpg
+
+      # For the README's note about --time: does the creation date show when lapis ran?
+      - name: File dates after --time (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          date
+          stat -f 'created %SB, modified %Sm, changed %Sc' in.jpg

@@ -15,6 +15,9 @@ go test ./...                           # run all tests
 go test ./internal/strip/               # run tests for one package
 go test -run TestName ./internal/strip/ # run a single test
 make dist                               # release archives for all platforms + SHA256SUMS, in dist/
+
+# .github/workflows/test.yml runs vet, the tests and the built program on all five release
+# platforms at every push
 ```
 
 ## Module
